@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chiikawa 桌宠 · 原皮吉伊</title>
+  </head>
+  <body>
+    <div id="pet-stage" class="pet-stage">
+      <!-- High-DPI Sprite-Driven Chiikawa Canvas -->
+      <canvas id="pet-canvas" class="pet-canvas"></canvas>
+
+      <!-- Comic Speech Bubble -->
+      <div id="speech-bubble" class="speech-bubble hidden" aria-live="polite"></div>
+
+      <!-- Daily Lucky Fortune Card Popover (Responsive even at 170px mini size!) -->
+      <div id="fortune-card" class="fortune-card interactive-ui hidden" role="dialog" aria-label="吉伊欧皇抽签">
+        <div class="fortune-header">
+          <span class="fortune-badge" id="fortune-rank">超大吉</span>
+          <button id="btn-fortune-close" class="fortune-close" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="fortune-stamp" id="fortune-stamp">12月9日 · 今日运势</div>
+        <div class="fortune-title" id="fortune-title">抽中梦想小屋级欧气！</div>
+        <div class="fortune-desc" id="fortune-desc">今天适合吃块草莓蛋糕，好运会悄悄降临。</div>
+        <button id="btn-fortune-redraw" class="fortune-redraw" type="button">↻ 再抽一支</button>
+      </div>
+
+      <!-- Focus Pomodoro Tiny Pill -->
+      <div id="focus-pill" class="focus-pill interactive-ui hidden">
+        <span class="focus-dot"></span>
+        <span id="focus-time">25:00</span>
+        <button id="btn-focus-stop" class="focus-stop" type="button" title="结束一起打工">×</button>
+      </div>
+
+      <!-- Treat Picker Popover -->
+      <div id="treat-menu" class="treat-menu interactive-ui hidden" role="menu">
+        <button class="treat-item" data-treat="cake" type="button" title="喂草莓蛋糕">🍰<span>草莓蛋糕</span></button>
+        <button class="treat-item" data-treat="gingerbread" type="button" title="喂姜饼人">🍪<span>姜饼人</span></button>
+        <button class="treat-item" data-treat="milk" type="button" title="喂热牛奶">🥛<span>热牛奶</span></button>
+        <button class="treat-item" data-treat="ramen" type="button" title="喂郎拉面">🍜<span>郎拉面</span></button>
+      </div>
+
+      <!-- Ultra-Compact Pastel Hover Mini-Dock -->
+      <div id="mini-dock" class="mini-dock interactive-ui" role="toolbar" aria-label="吉伊互动菜单">
+        <button id="btn-brave" class="dock-btn" type="button" title="举起粉色讨伐棒出击！">⚔️</button>
+        <button id="btn-treat" class="dock-btn" type="button" title="投喂零食">🍰</button>
+        <button id="btn-fortune" class="dock-btn" type="button" title="吉伊今日欧皇抽签">🎁</button>
+        <button id="btn-roam" class="dock-btn is-active" type="button" title="切换模式：自由漫步 / 安静蹲角">🐾</button>
+        <button id="btn-focus" class="dock-btn" type="button" title="一起打工 25 分钟专注钟">📖</button>
+        <button id="btn-sound" class="dock-btn" type="button" title="声音开关（默认静音）">🔇</button>
+      </div>
+
+      <!-- Web preview hint (hidden in Tauri desktop app) -->
+      <div class="web-hint web-only">
+        摸头会开心♪ · 连戳会哭哭 · 右键打开菜单 · 快速晃鼠标掏粉色讨伐棒
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

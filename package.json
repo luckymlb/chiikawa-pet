@@ -1,0 +1,22 @@
+{
+  "name": "chiikawa-christmas-pet",
+  "version": "1.0.0",
+  "description": "Ultra-lightweight Nagano-style Chiikawa Christmas Desktop Pet for Windows & macOS (Tauri 2)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5179",
+    "build": "vite build",
+    "preview": "vite preview --port 5179",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.2.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.7",
+    "vite": "^6.0.0"
+  }
+}
