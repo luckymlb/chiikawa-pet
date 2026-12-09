@@ -13,6 +13,22 @@
       <!-- Comic Speech Bubble -->
       <div id="speech-bubble" class="speech-bubble hidden" aria-live="polite"></div>
 
+      <!-- Interactive 4-Step Micro-Onboarding Card (Ultra-compact, never covers Chiikawa's face!) -->
+      <div id="guide-card" class="guide-card interactive-ui hidden" role="dialog" aria-label="吉伊新手引导">
+        <div class="guide-top">
+          <div class="guide-dots" id="guide-dots">
+            <span class="g-dot is-active"></span>
+            <span class="g-dot"></span>
+            <span class="g-dot"></span>
+            <span class="g-dot"></span>
+          </div>
+          <button id="btn-guide-skip" class="guide-skip" type="button">跳过</button>
+          <button id="btn-guide-done" class="guide-done-inline hidden" type="button">开始陪伴 ♪</button>
+        </div>
+        <div class="guide-title" id="guide-title">① 摸摸吉伊的头</div>
+        <div class="guide-sub" id="guide-sub">轻点或在头顶轻抚试试♪</div>
+      </div>
+
       <!-- Daily Lucky Fortune Card Popover (Responsive even at 170px mini size!) -->
       <div id="fortune-card" class="fortune-card interactive-ui hidden" role="dialog" aria-label="吉伊欧皇抽签">
         <div class="fortune-header">

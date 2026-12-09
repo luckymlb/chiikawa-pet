@@ -109,35 +109,35 @@ export class ChiikawaRenderer {
         size: 0.9,
         rot: 0,
       });
-    } else if (state.mode === 'sleep' && !state.powerSave && Math.random() < dt * 1.1) {
+    } else if (state.mode === 'sleep' && !state.powerSave && Math.random() < dt * 0.22) {
       this.particles.push({
         kind: 'zzz',
         x: 34,
         y: -96,
-        vx: 9,
-        vy: -20,
+        vx: 7,
+        vy: -16,
         life: 0,
-        maxLife: 1.5,
-        size: 0.92,
+        maxLife: 1.6,
+        size: 0.86,
         rot: 0,
       });
-    } else if (state.mode === 'pet' && Math.random() < dt * 3.8) {
+    } else if (state.mode === 'pet' && Math.random() < dt * (state.petLevel > 1 ? 5.2 : 3.2)) {
       this.spawnBurst(
         Math.random() > 0.35 ? 'heart' : 'note',
         1,
-        (Math.random() - 0.5) * 38,
+        (Math.random() - 0.5) * 40,
         -104
       );
-    } else if (state.mode === 'walk' && Math.random() < dt * 3.8) {
+    } else if (state.mode === 'walk' && Math.random() < dt * 2.2) {
       this.particles.push({
         kind: 'puff',
         x: -state.facing * 24,
         y: -6,
-        vx: -state.facing * 18,
-        vy: -10,
+        vx: -state.facing * 16,
+        vy: -9,
         life: 0,
-        maxLife: 0.52,
-        size: 0.68,
+        maxLife: 0.48,
+        size: 0.62,
         rot: 0,
       });
     }
@@ -158,6 +158,10 @@ export class ChiikawaRenderer {
   }
 
   _pickSpriteKey(state) {
+    // While quietly dragging to reposition, keep current calm pose (pause walk into idle)
+    if (state.isDragging && state.mode === 'walk') {
+      return 'idle';
+    }
     switch (state.mode) {
       case 'happy':
       case 'pet':
@@ -171,8 +175,6 @@ export class ChiikawaRenderer {
       case 'pochette':
         return 'pochette';
       case 'cry':
-      case 'trip':
-      case 'lifted':
         return 'cry';
       case 'walk':
         // Real 2-frame alternating leg stride synced with bouncy step!
@@ -200,8 +202,8 @@ export class ChiikawaRenderer {
     const groundY = h - 42 * scale;
 
     // 1. Soft grounded contact shadow beneath stubby feet
-    const liftOffset = state.mode === 'lifted' ? -18 : 0;
-    const shadowScale = Math.max(0.45, 1 + liftOffset / 60);
+    const liftOffset = state.isDragging ? -6 : 0;
+    const shadowScale = state.isDragging ? 0.86 : 1.0;
     ctx.save();
     ctx.translate(cx, groundY - 2 * scale);
     ctx.scale(shadowScale, shadowScale);
@@ -219,17 +221,16 @@ export class ChiikawaRenderer {
     let sx = 1;
     let sy = 1;
 
-    if (state.mode === 'walk') {
+    if (state.isDragging) {
+      // Calm, minimal subtle suspension while being repositioned
+      sx = 0.985;
+      sy = 1.02;
+    } else if (state.mode === 'walk') {
       const step = Math.abs(Math.sin(t * 10.4));
       bodyY = -step * 6.2;
       tilt = Math.sin(t * 10.4) * 0.05;
       sx = 1 + (0.5 - step) * 0.045;
       sy = 1 - (0.5 - step) * 0.045;
-    } else if (state.mode === 'trip') {
-      bodyY = 10;
-      tilt = state.facing * 0.44;
-      sx = 1.08;
-      sy = 0.88;
     } else if (state.mode === 'cry') {
       bodyX = Math.sin(t * 36) * 2.0;
       bodyY = Math.abs(Math.sin(t * 14)) * -2.0;
@@ -245,14 +246,10 @@ export class ChiikawaRenderer {
       sx = 1.045 + Math.sin(t * 5.2) * 0.024;
       sy = 0.955 - Math.sin(t * 5.2) * 0.024;
     } else if (state.mode === 'sleep') {
-      const breath = Math.sin(t * 1.8);
+      const breath = Math.sin(t * 1.5);
       bodyY = 3;
-      sx = 1.025 + breath * 0.024;
-      sy = 0.975 - breath * 0.024;
-    } else if (state.mode === 'lifted') {
-      tilt = Math.sin(t * 13) * 0.16;
-      sx = 0.93;
-      sy = 1.08;
+      sx = 1.02 + breath * 0.02;
+      sy = 0.98 - breath * 0.02;
     } else if (state.mode === 'eat') {
       const chew = Math.abs(Math.sin(t * 11.0));
       bodyY = -chew * 2.5;
@@ -319,7 +316,41 @@ export class ChiikawaRenderer {
     // 4. Floating expressive particles
     this._drawParticles(ctx);
 
+    // 5. Soft pulsing onboarding touch-target ripple (only during interactive guide Steps 1-2!)
+    if (state.guideTarget === 'head' || state.guideTarget === 'belly') {
+      this._drawGuidePulse(ctx, state.guideTarget, t);
+    }
+
     ctx.restore();
+    ctx.restore();
+  }
+
+  _drawGuidePulse(ctx, target, t) {
+    const ty = target === 'head' ? -104 : -38;
+    const phase = (t * 0.95) % 1;
+    const r = 8 + phase * 22;
+    const alpha = (1 - phase) * 0.72;
+
+    ctx.save();
+    ctx.translate(0, ty);
+
+    // Expanding soft coral-pink ripple
+    ctx.strokeStyle = `rgba(217, 65, 84, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Gentle glowing center beacon
+    const pulse = 0.85 + Math.sin(t * 5.2) * 0.15;
+    ctx.fillStyle = 'rgba(255, 134, 168, 0.88)';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.2 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.restore();
   }
 

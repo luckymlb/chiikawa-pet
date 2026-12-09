@@ -63,10 +63,12 @@ struct StatePatch {
     roam_enabled: Option<bool>,
     sound_enabled: Option<bool>,
     power_save: Option<bool>,
+    focus_active: Option<bool>,
 }
 
 struct SharedMotion {
     overlay_open: AtomicBool,
+    focus_active: AtomicBool,
     click_through_locked: AtomicBool,
     walk_active: AtomicBool,
     walk_dir: AtomicI32, // -1 left, +1 right
@@ -350,6 +352,7 @@ fn build_pet_menu(
         autostart_enabled,
         None::<&str>,
     )?;
+    let guide_item = MenuItem::with_id(app, "guide", "❓ 玩法新手引导", true, None::<&str>)?;
     let reset_pos = MenuItem::with_id(app, "reset_pos", "↺ 回到桌面右下角", true, None::<&str>)?;
 
     let sep3 = PredefinedMenuItem::separator(app)?;
@@ -373,6 +376,7 @@ fn build_pet_menu(
                 &pin_item,
                 &lock_item,
                 &autostart_item,
+                &guide_item,
                 &reset_pos,
                 &sep3,
                 &quit_item,
@@ -393,6 +397,7 @@ fn build_pet_menu(
                 &size_sub,
                 &pin_item,
                 &lock_item,
+                &guide_item,
                 &reset_pos,
                 &sep3,
                 &quit_item,
@@ -426,6 +431,7 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "feed_ramen" => emit_cmd(app, "feed", serde_json::json!("ramen")),
         "fortune" => emit_cmd(app, "fortune", serde_json::json!(null)),
         "focus" => emit_cmd(app, "focus", serde_json::json!(null)),
+        "guide" => emit_cmd(app, "guide", serde_json::json!(null)),
         "roam" => {
             let next = if let Ok(mut c) = st.config.lock() {
                 c.roam_enabled = !c.roam_enabled;
@@ -628,6 +634,9 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
                 }
             };
         }
+        if let Some(fa) = patch.focus_active {
+            state.motion.focus_active.store(fa, Ordering::Relaxed);
+        }
         save_config(&app, &cfg);
     };
 }
@@ -705,18 +714,22 @@ fn create_tray_icon() -> Image<'static> {
     Image::new_owned(rgba, size as u32, size as u32)
 }
 
-fn point_hits_pet(nx: f64, ny: f64, dock_open: bool) -> bool {
+fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool) -> bool {
     if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
         return false;
+    }
+    // Always keep the top focus timer pill (25:00 ×) directly clickable with zero dead gap!
+    if focus_active && (0.16..=0.84).contains(&nx) && (0.0..=0.22).contains(&ny) {
+        return true;
     }
     if (0.18..=0.82).contains(&nx) && (0.20..=0.86).contains(&ny) {
         return true;
     }
     if dock_open {
-        if (0.04..=0.96).contains(&nx) && (0.80..=0.99).contains(&ny) {
+        if (0.04..=0.96).contains(&nx) && (0.78..=1.0).contains(&ny) {
             return true;
         }
-        if (0.22..=0.78).contains(&nx) && (0.02..=0.16).contains(&ny) {
+        if (0.18..=0.82).contains(&nx) && (0.0..=0.22).contains(&ny) {
             return true;
         }
     }
@@ -849,7 +862,8 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
 
             let nx = (cursor.x - pos.x as f64) / size.width as f64;
             let ny = (cursor.y - pos.y as f64) / size.height as f64;
-            let hit = point_hits_pet(nx, ny, last_hover);
+            let focus_on = motion.focus_active.load(Ordering::Relaxed);
+            let hit = point_hits_pet(nx, ny, last_hover, focus_on);
             let should_ignore = !hit;
 
             if last_ignore != Some(should_ignore) {
@@ -889,6 +903,7 @@ pub fn run() {
 
             let motion = Arc::new(SharedMotion {
                 overlay_open: AtomicBool::new(false),
+                focus_active: AtomicBool::new(false),
                 click_through_locked: AtomicBool::new(cfg.click_through_locked),
                 walk_active: AtomicBool::new(false),
                 walk_dir: AtomicI32::new(1),

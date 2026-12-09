@@ -96,6 +96,130 @@ body.is-desktop .web-only {
   transform: translateX(-50%) scale(0.75) translateY(5px);
 }
 
+/* Keep speech bubble cleanly below the focus timer pill (zero overlap!) */
+.pet-stage.is-focusing .speech-bubble {
+  top: 36px;
+}
+
+/* Never overlap speech bubble with the open fortune card or onboarding guide */
+.pet-stage.has-fortune .speech-bubble,
+.pet-stage.has-guide .speech-bubble {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Interactive Micro-Onboarding Card (ultra-compact ~58px so Chiikawa's ears & face stay clear!) */
+.guide-card {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(204px, calc(100vw - 10px));
+  padding: 5px 9px 6px;
+  border-radius: 12px;
+  background: linear-gradient(165deg, #fffdf9 0%, #fff2f5 100%);
+  border: 2px solid var(--ink);
+  box-shadow: 0 6px 18px rgba(62, 44, 38, 0.2);
+  z-index: 40;
+  animation: popIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.guide-card.hidden {
+  display: none;
+}
+
+.guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+  min-height: 18px;
+}
+
+.guide-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.g-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: rgba(62, 44, 38, 0.16);
+  transition: all 0.2s ease;
+}
+
+.g-dot.is-done {
+  background: #f59bb2;
+}
+
+.g-dot.is-active {
+  width: 13px;
+  border-radius: 999px;
+  background: var(--berry);
+}
+
+.guide-skip {
+  border: none;
+  background: transparent;
+  color: #9a7c76;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+.guide-skip:hover {
+  color: var(--ink);
+}
+
+.guide-done-inline {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: linear-gradient(180deg, #ff9eb5 0%, #f27c98 100%);
+  color: #fffdf9;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(217, 65, 84, 0.22);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.guide-done-inline.hidden {
+  display: none;
+}
+
+.guide-done-inline:hover {
+  filter: brightness(1.05);
+  transform: scale(1.04);
+}
+
+.guide-title {
+  color: var(--ink);
+  font-size: clamp(10.5px, 5vw, 11.8px);
+  font-weight: 800;
+  line-height: 1.25;
+  margin-bottom: 1.5px;
+}
+
+.guide-sub {
+  color: #6b5551;
+  font-size: clamp(9.2px, 4.3vw, 10.2px);
+  line-height: 1.32;
+}
+
+/* Highlight dock softly during final onboarding step */
+.pet-stage.guide-highlight-dock .mini-dock {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+  border-color: var(--berry);
+  box-shadow: 0 0 0 3px rgba(255, 158, 181, 0.42), 0 6px 18px rgba(42, 28, 25, 0.2);
+}
+
 /* Compact pastel hover dock (scales cleanly at 170px / 220px / 280px) */
 .mini-dock {
   position: absolute;
@@ -312,16 +436,16 @@ body:not(.is-desktop) .mini-dock {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2.5px 8px;
+  padding: 2.5px 5px 2.5px 9px;
   border-radius: 999px;
-  background: rgba(255, 252, 247, 0.94);
+  background: rgba(255, 252, 247, 0.96);
   border: 1.5px solid var(--ink);
   color: var(--ink);
   font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 4px 12px rgba(62, 44, 38, 0.16);
-  z-index: 22;
+  z-index: 26;
 }
 
 .focus-pill.hidden {
@@ -342,16 +466,23 @@ body:not(.is-desktop) .mini-dock {
 }
 
 .focus-stop {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
   border: none;
-  background: transparent;
-  color: #7c6460;
+  background: rgba(62, 44, 38, 0.08);
+  color: #6b5551;
   font-size: 13px;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  padding: 0 2px;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .focus-stop:hover {
+  background: rgba(217, 65, 84, 0.18);
   color: var(--berry);
 }
 
