@@ -4,7 +4,7 @@
 
 # 🐾 吉伊桌面宠物 · Chiikawa Pet
 
-**超轻量、手绘治愈风原皮吉伊（ちいかわ）桌面宠物 — 支持 macOS & Windows 透明悬浮**
+**超轻量、手绘治愈风吉伊（ちいかわ）桌面宠物 — 支持 macOS & Windows 透明悬浮**
 
 [![Release](https://img.shields.io/github/v/release/luckymlb/chiikawa-pet?style=flat-square&color=ff8fa8&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/luckymlb/chiikawa-pet/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-6c8cff?style=flat-square)](#%EF%B8%8F-%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85)
@@ -57,7 +57,7 @@
 ## ✨ 核心玩法与特色
 
 ### 1. 原汁原味 · 极速轻量
-- **手绘纯白原皮吉伊**：Nagano 风格柔和墨线、软 Q 糯米糍弹性挤压动效、自然眨眼与呼吸节奏。
+- **手绘纯白吉伊**：Nagano 风格柔和墨线、软 Q 糯米糍弹性挤压动效、自然眨眼与呼吸节奏。
 - **Tauri 2 原生驱动**：无 3D 渲染和 Electron 负担，安装包仅 **2~4 MB**，静置时 CPU 近乎零占用，支持 **省电休眠模式**。
 - **安静陪伴不打扰**：默认静音、无弹窗骚扰；长时间不互动会自动进入慢节奏安静陪伴（看书、打盹、偶尔饭点偷吃小零食或轻轻散个步），工作学习零干扰。
 
