@@ -8,6 +8,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
@@ -35,6 +37,8 @@ struct PetConfig {
     roam_enabled: bool,
     sound_enabled: bool,
     power_save: bool,
+    water_reminder: bool,
+    offwork_time: Option<String>, // e.g. Some("18:00")
 }
 
 impl Default for PetConfig {
@@ -48,6 +52,8 @@ impl Default for PetConfig {
             roam_enabled: true,
             sound_enabled: false, // Muted by default!
             power_save: false,
+            water_reminder: false, // Off by default (unobtrusive!)
+            offwork_time: None,
         }
     }
 }
@@ -58,12 +64,23 @@ struct CommandPayload {
     payload: serde_json::Value,
 }
 
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize)]
 struct StatePatch {
     roam_enabled: Option<bool>,
     sound_enabled: Option<bool>,
     power_save: Option<bool>,
     focus_active: Option<bool>,
+    water_reminder: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    offwork_time: Option<Option<String>>,
 }
 
 struct SharedMotion {
@@ -85,8 +102,11 @@ struct AppState {
     roam_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     sound_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     power_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    water_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    offwork_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     pin_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     lock_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    autostart_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
 fn now_ms() -> u64 {
@@ -145,26 +165,22 @@ fn emit_cmd(app: &AppHandle, cmd: &str, payload: serde_json::Value) {
     }
 }
 
-fn bottom_dock_y_for_monitor(mon: &tauri::Monitor, win_phys_h: i32) -> i32 {
-    let pos = mon.position();
-    let size = mon.size();
-    let scale = mon.scale_factor();
-    // Cleanly sits just above macOS Dock / Windows Taskbar
-    let margin_y = (52.0 * scale).round() as i32;
-    pos.y + size.height as i32 - win_phys_h - margin_y
+/// Computes exact Y coordinate sitting cleanly atop the OS Dock / Taskbar using real `work_area()`.
+fn bottom_work_area_y(mon: &tauri::Monitor, win_phys_h: i32) -> i32 {
+    let wa = mon.work_area();
+    wa.position.y + wa.size.height as i32 - win_phys_h
 }
 
 fn default_bottom_right(app: &AppHandle, logical_w: i32, logical_h: i32) -> (i32, i32) {
     if let Ok(Some(monitor)) = app.primary_monitor() {
-        let pos = monitor.position();
-        let size = monitor.size();
+        let wa = monitor.work_area();
         let scale = monitor.scale_factor();
         let pw = (logical_w as f64 * scale).round() as i32;
         let ph = (logical_h as f64 * scale).round() as i32;
-        let margin_x = (48.0 * scale).round() as i32;
+        let margin_x = (36.0 * scale).round() as i32;
         return (
-            pos.x + size.width as i32 - pw - margin_x,
-            bottom_dock_y_for_monitor(&monitor, ph),
+            wa.position.x + wa.size.width as i32 - pw - margin_x,
+            bottom_work_area_y(&monitor, ph),
         );
     }
     (160, 160)
@@ -196,7 +212,6 @@ fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
         if let (Some(pos), Some(sz)) = (old_pos, old_size) {
             let new_pw = (preset.width as f64 * scale).round() as i32;
             let new_ph = (preset.height as f64 * scale).round() as i32;
-            // Anchor bottom-center so Chiikawa's feet remain planted!
             let nx = pos.x + (sz.width as i32 - new_pw) / 2;
             let ny = pos.y + (sz.height as i32 - new_ph);
             let (fx, fy) = if is_on_any_monitor(app, nx, ny, new_pw, new_ph) {
@@ -217,7 +232,7 @@ fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
     }
 }
 
-/// Magnetic snap to screen bottom (just above Dock/Taskbar) if released nearby!
+/// Magnetic snap directly onto the OS `work_area()` bottom edge (flush above Dock / Taskbar)!
 fn maybe_magnetic_snap_bottom(app: &AppHandle) -> bool {
     let Some(win) = app.get_webview_window("main") else {
         return false;
@@ -235,7 +250,7 @@ fn maybe_magnetic_snap_bottom(app: &AppHandle) -> bool {
     };
 
     let scale = mon.scale_factor();
-    let target_y = bottom_dock_y_for_monitor(&mon, size.height as i32);
+    let target_y = bottom_work_area_y(&mon, size.height as i32);
     let snap_threshold = (88.0 * scale).round() as i32;
     if (pos.y - target_y).abs() <= snap_threshold {
         let _ = win.set_position(PhysicalPosition::new(pos.x, target_y));
@@ -250,23 +265,27 @@ fn maybe_magnetic_snap_bottom(app: &AppHandle) -> bool {
     false
 }
 
-/// Builds a shared native menu (used for both System Tray and Right-Click Context Menu!)
+struct MenuChecks {
+    roam: CheckMenuItem<tauri::Wry>,
+    sound: CheckMenuItem<tauri::Wry>,
+    power: CheckMenuItem<tauri::Wry>,
+    water: CheckMenuItem<tauri::Wry>,
+    offwork: MenuItem<tauri::Wry>,
+    pin: CheckMenuItem<tauri::Wry>,
+    lock: CheckMenuItem<tauri::Wry>,
+    autostart: CheckMenuItem<tauri::Wry>,
+}
+
+/// Shared native menu builder for System Tray & Right-Click Context Menu.
 fn build_pet_menu(
     app: &AppHandle,
     cfg: &PetConfig,
     for_tray: bool,
-) -> tauri::Result<(
-    Menu<tauri::Wry>,
-    CheckMenuItem<tauri::Wry>,
-    CheckMenuItem<tauri::Wry>,
-    CheckMenuItem<tauri::Wry>,
-    CheckMenuItem<tauri::Wry>,
-    CheckMenuItem<tauri::Wry>,
-    CheckMenuItem<tauri::Wry>,
-)> {
+) -> tauri::Result<(Menu<tauri::Wry>, MenuChecks)> {
     let title_item = MenuItem::with_id(app, "title", "✨ 原皮吉伊桌宠", false, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
 
+    // Poses submenu
     let act_happy = MenuItem::with_id(app, "pose_happy", "😊 开心欢呼", true, None::<&str>)?;
     let act_pochette = MenuItem::with_id(app, "pose_pochette", "🎀 背粉色小熊包", true, None::<&str>)?;
     let act_brave = MenuItem::with_id(app, "brave", "⚔️ 举起粉色讨伐棒", true, None::<&str>)?;
@@ -280,6 +299,7 @@ fn build_pet_menu(
         &[&act_happy, &act_pochette, &act_brave, &act_study, &act_sleep, &act_cry],
     )?;
 
+    // Treats submenu
     let feed_cake = MenuItem::with_id(app, "feed_cake", "🍰 草莓奶油蛋糕", true, None::<&str>)?;
     let feed_ginger = MenuItem::with_id(app, "feed_gingerbread", "🍪 香脆姜饼人", true, None::<&str>)?;
     let feed_milk = MenuItem::with_id(app, "feed_milk", "🥛 暖暖热牛奶", true, None::<&str>)?;
@@ -291,8 +311,42 @@ fn build_pet_menu(
         &[&feed_cake, &feed_ginger, &feed_milk, &feed_ramen],
     )?;
 
+    // Play & Companion items
+    let weed_item = MenuItem::with_id(app, "weed_game", "🌿 一起拔草解压", true, None::<&str>)?;
     let fortune_item = MenuItem::with_id(app, "fortune", "🎁 今日欧皇抽签", true, None::<&str>)?;
-    let focus_item = MenuItem::with_id(app, "focus", "📖 一起打工 25 分钟", true, None::<&str>)?;
+    let diary_item = MenuItem::with_id(app, "diary", "📓 陪伴小本本", true, None::<&str>)?;
+
+    // Upgraded Focus Pomodoro submenu (15 / 25 / 45 min)
+    let focus_15 = MenuItem::with_id(app, "focus_15", "⏱ 轻度专注 · 15 分钟", true, None::<&str>)?;
+    let focus_25 = MenuItem::with_id(app, "focus_25", "⏱ 经典打工 · 25 分钟", true, None::<&str>)?;
+    let focus_45 = MenuItem::with_id(app, "focus_45", "⏱ 深度专注 · 45 分钟", true, None::<&str>)?;
+    let focus_sub = Submenu::with_items(
+        app,
+        "📖 一起打工专注钟",
+        true,
+        &[&focus_15, &focus_25, &focus_45],
+    )?;
+
+    // Caring daily reminders submenu (default OFF!)
+    let water_item = CheckMenuItem::with_id(
+        app,
+        "water_reminder",
+        "💧 喝水护眼提醒（每45分钟）",
+        true,
+        cfg.water_reminder,
+        None::<&str>,
+    )?;
+    let offwork_label = match &cfg.offwork_time {
+        Some(t) => format!("🌇 下班倒计时（已设 {}）", t),
+        None => "🌇 设置下班倒计时…".to_string(),
+    };
+    let offwork_item = MenuItem::with_id(app, "offwork_setup", offwork_label, true, None::<&str>)?;
+    let remind_sub = Submenu::with_items(
+        app,
+        "⏰ 贴心日常提醒",
+        true,
+        &[&water_item, &offwork_item],
+    )?;
 
     let sep2 = PredefinedMenuItem::separator(app)?;
 
@@ -366,8 +420,11 @@ fn build_pet_menu(
                 &sep1,
                 &pose_sub,
                 &feed_sub,
+                &weed_item,
                 &fortune_item,
-                &focus_item,
+                &diary_item,
+                &focus_sub,
+                &remind_sub,
                 &sep2,
                 &roam_item,
                 &sound_item,
@@ -388,8 +445,11 @@ fn build_pet_menu(
             &[
                 &pose_sub,
                 &feed_sub,
+                &weed_item,
                 &fortune_item,
-                &focus_item,
+                &diary_item,
+                &focus_sub,
+                &remind_sub,
                 &sep2,
                 &roam_item,
                 &sound_item,
@@ -407,12 +467,16 @@ fn build_pet_menu(
 
     Ok((
         menu,
-        roam_item,
-        sound_item,
-        power_item,
-        pin_item,
-        lock_item,
-        autostart_item,
+        MenuChecks {
+            roam: roam_item,
+            sound: sound_item,
+            power: power_item,
+            water: water_item,
+            offwork: offwork_item,
+            pin: pin_item,
+            lock: lock_item,
+            autostart: autostart_item,
+        },
     ))
 }
 
@@ -429,9 +493,29 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "feed_gingerbread" => emit_cmd(app, "feed", serde_json::json!("gingerbread")),
         "feed_milk" => emit_cmd(app, "feed", serde_json::json!("milk")),
         "feed_ramen" => emit_cmd(app, "feed", serde_json::json!("ramen")),
+        "weed_game" => emit_cmd(app, "weed-game", serde_json::json!(null)),
         "fortune" => emit_cmd(app, "fortune", serde_json::json!(null)),
-        "focus" => emit_cmd(app, "focus", serde_json::json!(null)),
+        "diary" => emit_cmd(app, "diary", serde_json::json!(null)),
+        "focus_15" => emit_cmd(app, "focus", serde_json::json!(15)),
+        "focus_25" => emit_cmd(app, "focus", serde_json::json!(25)),
+        "focus_45" => emit_cmd(app, "focus", serde_json::json!(45)),
+        "offwork_setup" => emit_cmd(app, "offwork-setup", serde_json::json!(null)),
         "guide" => emit_cmd(app, "guide", serde_json::json!(null)),
+        "water_reminder" => {
+            let next = if let Ok(mut c) = st.config.lock() {
+                c.water_reminder = !c.water_reminder;
+                save_config(app, &c);
+                c.water_reminder
+            } else {
+                false
+            };
+            if let Ok(g) = st.water_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(next);
+                }
+            };
+            emit_cmd(app, "water-reminder", serde_json::json!(next));
+        }
         "roam" => {
             let next = if let Ok(mut c) = st.config.lock() {
                 c.roam_enabled = !c.roam_enabled;
@@ -526,7 +610,13 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "autostart" => {
             let mgr = app.autolaunch();
             let enabled = mgr.is_enabled().unwrap_or(false);
+            let next = !enabled;
             let _ = if enabled { mgr.disable() } else { mgr.enable() };
+            if let Ok(g) = st.autostart_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(next);
+                }
+            };
         }
         "reset_pos" => {
             let preset = st
@@ -552,14 +642,9 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
 
 #[tauri::command]
 fn get_initial_config(state: State<'_, AppState>) -> PetConfig {
-    state
-        .config
-        .lock()
-        .map(|c| c.clone())
-        .unwrap_or_default()
+    state.config.lock().map(|c| c.clone()).unwrap_or_default()
 }
 
-/// Rust-side smooth walking controller — zero per-step JS<->Rust IPC overhead!
 #[tauri::command]
 fn set_walk_state(state: State<'_, AppState>, walking: bool, dir: i32) {
     let clamped_dir = if dir < 0 { -1 } else { 1 };
@@ -570,7 +655,6 @@ fn set_walk_state(state: State<'_, AppState>, walking: bool, dir: i32) {
     );
 }
 
-/// Called by JS right before OS native `startDragging()` so Rust tracks exact drop + bottom magnetic snap.
 #[tauri::command]
 fn begin_lift(state: State<'_, AppState>) {
     let now = now_ms();
@@ -583,13 +667,9 @@ fn begin_lift(state: State<'_, AppState>) {
 
 #[tauri::command]
 fn show_context_menu(app: AppHandle, state: State<'_, AppState>) {
-    let cfg = state
-        .config
-        .lock()
-        .map(|c| c.clone())
-        .unwrap_or_default();
+    let cfg = state.config.lock().map(|c| c.clone()).unwrap_or_default();
     if let Some(win) = app.get_webview_window("main") {
-        if let Ok((menu, _, _, _, _, _, _)) = build_pet_menu(&app, &cfg, false) {
+        if let Ok((menu, _)) = build_pet_menu(&app, &cfg, false) {
             let _ = win.popup_menu(&menu);
         }
     }
@@ -637,89 +717,75 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
         if let Some(fa) = patch.focus_active {
             state.motion.focus_active.store(fa, Ordering::Relaxed);
         }
+        if let Some(wr) = patch.water_reminder {
+            cfg.water_reminder = wr;
+            if let Ok(g) = state.water_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(wr);
+                }
+            };
+        }
+        if let Some(ow) = patch.offwork_time {
+            let label = match &ow {
+                Some(t) => format!("🌇 下班倒计时（已设 {}）", t),
+                None => "🌇 设置下班倒计时…".to_string(),
+            };
+            cfg.offwork_time = ow;
+            if let Ok(g) = state.offwork_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_text(label);
+                }
+            };
+        }
         save_config(&app, &cfg);
     };
 }
 
-/// Generates a crisp 32x32 RGBA cute Chiikawa silhouette icon for macOS Menu Bar & Windows System Tray.
+/// Tray icon: crisp monochrome template silhouette on macOS Menu Bar;
+/// crisp embedded pure-white Chiikawa 32x32 PNG icon on Windows System Tray!
+#[cfg(target_os = "macos")]
 fn create_tray_icon() -> Image<'static> {
     let size: usize = 32;
     let mut rgba = vec![0u8; size * size * 4];
-
-    let mut set_px = |x: i32, y: i32, r: u8, g: u8, b: u8, a: f32| {
-        if x < 0 || y < 0 || x >= size as i32 || y >= size as i32 {
-            return;
-        }
-        let idx = (y as usize * size + x as usize) * 4;
-        let alpha = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-        if alpha > rgba[idx + 3] {
-            if cfg!(target_os = "macos") {
-                rgba[idx] = 0;
-                rgba[idx + 1] = 0;
-                rgba[idx + 2] = 0;
-            } else {
-                rgba[idx] = r;
-                rgba[idx + 1] = g;
-                rgba[idx + 2] = b;
-            }
-            rgba[idx + 3] = alpha;
-        }
-    };
-
     let cx = 15.5_f32;
     let cy = 17.5_f32;
     for y in 0..size as i32 {
         for x in 0..size as i32 {
             let fx = x as f32;
             let fy = y as f32;
-
             let ear_l = ((fx - 9.5).powi(2) + (fy - 8.5).powi(2)).sqrt();
             let ear_r = ((fx - 21.5).powi(2) + (fy - 8.5).powi(2)).sqrt();
             let face = (((fx - cx) / 10.8).powi(2) + ((fy - cy) / 9.8).powi(2)).sqrt();
             let eye_l = ((fx - 12.2).powi(2) + (fy - 16.5).powi(2)).sqrt();
             let eye_r = ((fx - 18.8).powi(2) + (fy - 16.5).powi(2)).sqrt();
-
             let in_ear = ear_l < 3.6 || ear_r < 3.6;
             let in_face = face < 1.0;
-
-            if cfg!(target_os = "macos") {
-                if (in_face || in_ear) && eye_l > 1.75 && eye_r > 1.75 {
-                    let edge_a = if in_face {
-                        ((1.0 - face) * 9.0).min(1.0)
-                    } else {
-                        ((3.6 - ear_l.min(ear_r)) * 1.5).min(1.0)
-                    };
-                    set_px(x, y, 0, 0, 0, edge_a);
-                }
-            } else if in_face || in_ear {
-                let mut r = 255;
-                let mut g = 255;
-                let mut b = 255;
-                if eye_l < 1.65 || eye_r < 1.65 {
-                    r = 62;
-                    g = 44;
-                    b = 38;
-                } else if ((fx - 9.8).powi(2) + (fy - 19.5).powi(2)).sqrt() < 2.1
-                    || ((fx - 21.2).powi(2) + (fy - 19.5).powi(2)).sqrt() < 2.1
-                {
-                    r = 255;
-                    g = 158;
-                    b = 181;
-                }
-                set_px(x, y, r, g, b, 1.0);
+            if (in_face || in_ear) && eye_l > 1.75 && eye_r > 1.75 {
+                let edge_a = if in_face {
+                    ((1.0 - face) * 9.0).min(1.0)
+                } else {
+                    ((3.6 - ear_l.min(ear_r)) * 1.5).min(1.0)
+                };
+                let idx = (y as usize * size + x as usize) * 4;
+                rgba[idx + 3] = (edge_a.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
     }
-
     Image::new_owned(rgba, size as u32, size as u32)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn create_tray_icon() -> Image<'static> {
+    Image::from_bytes(include_bytes!("../icons/32x32.png"))
+        .map(|img| img.to_owned())
+        .unwrap_or_else(|_| Image::new_owned(vec![255; 32 * 32 * 4], 32, 32))
 }
 
 fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool) -> bool {
     if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
         return false;
     }
-    // Always keep the top focus timer pill (25:00 ×) directly clickable with zero dead gap!
-    if focus_active && (0.16..=0.84).contains(&nx) && (0.0..=0.22).contains(&ny) {
+    if focus_active && (0.14..=0.86).contains(&nx) && (0.0..=0.22).contains(&ny) {
         return true;
     }
     if (0.18..=0.82).contains(&nx) && (0.20..=0.86).contains(&ny) {
@@ -737,13 +803,14 @@ fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool) -> bool
 }
 
 /// Unified low-power Rust background loop:
-/// - Smooth 30Hz native window roaming when walking (zero JS IPC spam!)
-/// - 85ms calm cursor hit-testing when idle/sleeping (ultra-low CPU!)
-/// - Accurate lift-drop detection + magnetic bottom snap!
+/// - Smooth 30Hz native window roaming within `work_area()` horizontal bounds
+/// - Accurate lift-drop detection + flush `work_area()` bottom magnetic snap
+/// - 85ms calm cursor hit-testing
 fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
     thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
         let mut last_hover: bool = false;
+        let mut last_cursor: Option<(i32, i32)> = None;
         let mut walk_frac: f64 = 0.0;
         let mut cursor_check_accum: u64 = 0;
 
@@ -751,8 +818,10 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
             let walking = motion.walk_active.load(Ordering::Relaxed);
             let lifted = motion.is_lifted.load(Ordering::Relaxed);
             let power_save = motion.power_save.load(Ordering::Relaxed);
+            let overlay_open = motion.overlay_open.load(Ordering::Relaxed);
+            let active_hover = last_hover || overlay_open;
 
-            let sleep_ms = if walking || lifted {
+            let sleep_ms = if walking || lifted || active_hover {
                 33
             } else if power_save {
                 140
@@ -765,7 +834,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 break;
             };
 
-            // 1. Accurate Lift-Drop Detection + Magnetic Bottom Snap
+            // 1. Accurate Lift-Drop Detection + WorkArea Bottom Magnetic Snap
             if lifted {
                 let now = now_ms();
                 let moved = motion.lift_moved.load(Ordering::Relaxed);
@@ -781,7 +850,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 continue;
             }
 
-            // 2. Smooth Rust-Driven Horizontal Roaming (zero JS IPC per step!)
+            // 2. Smooth Rust-Driven Horizontal Roaming within `work_area()`
             if walking && !power_save {
                 if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
                     let scale = win.scale_factor().unwrap_or(1.0);
@@ -797,11 +866,10 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                             .or_else(|| app.primary_monitor().ok().flatten());
 
                         if let Some(mon) = monitor {
-                            let m_pos = mon.position();
-                            let m_size = mon.size();
-                            let pad = (12.0 * scale).round() as i32;
-                            let min_x = m_pos.x + pad;
-                            let max_x = m_pos.x + m_size.width as i32 - size.width as i32 - pad;
+                            let wa = mon.work_area();
+                            let pad = (10.0 * scale).round() as i32;
+                            let min_x = wa.position.x + pad;
+                            let max_x = wa.position.x + wa.size.width as i32 - size.width as i32 - pad;
                             let next_x = pos.x + step_px;
 
                             if next_x <= min_x {
@@ -820,9 +888,10 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 }
             }
 
-            // 3. Cursor Hit-Testing (~85ms cadence even while walking at 33ms)
+            // 3. Cursor Hit-Testing (~85ms calm idle, ~33ms smooth when hovering/overlay open)
             cursor_check_accum += sleep_ms;
-            if cursor_check_accum < 80 {
+            let cursor_interval = if active_hover { 30 } else { 80 };
+            if cursor_check_accum < cursor_interval {
                 continue;
             }
             cursor_check_accum = 0;
@@ -836,17 +905,9 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                     let _ = win.emit("pet-hover", false);
                     last_hover = false;
                 }
-                continue;
-            }
-
-            if motion.overlay_open.load(Ordering::Relaxed) {
-                if last_ignore != Some(false) {
-                    let _ = win.set_ignore_cursor_events(false);
-                    last_ignore = Some(false);
-                }
-                if !last_hover {
-                    let _ = win.emit("pet-hover", true);
-                    last_hover = true;
+                if last_cursor.is_some() {
+                    last_cursor = None;
+                    let _ = win.emit("pet-cursor", serde_json::json!(null));
                 }
                 continue;
             }
@@ -862,9 +923,15 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
 
             let nx = (cursor.x - pos.x as f64) / size.width as f64;
             let ny = (cursor.y - pos.y as f64) / size.height as f64;
-            let focus_on = motion.focus_active.load(Ordering::Relaxed);
-            let hit = point_hits_pet(nx, ny, last_hover, focus_on);
-            let should_ignore = !hit;
+            let in_window = (0.0..=1.0).contains(&nx) && (0.0..=1.0).contains(&ny);
+
+            let (hit, should_ignore) = if overlay_open {
+                (true, false)
+            } else {
+                let focus_on = motion.focus_active.load(Ordering::Relaxed);
+                let h = point_hits_pet(nx, ny, last_hover, focus_on);
+                (h, !h)
+            };
 
             if last_ignore != Some(should_ignore) {
                 let _ = win.set_ignore_cursor_events(should_ignore);
@@ -874,6 +941,28 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 let _ = win.emit("pet-hover", hit);
                 last_hover = hit;
             }
+
+            // Drive smooth button hover highlights even when the window is unfocused
+            // (macOS WKWebView suppresses CSS :hover on non-key windows).
+            let next_cursor = if (hit || overlay_open) && in_window {
+                Some(((nx * 1000.0).round() as i32, (ny * 1000.0).round() as i32))
+            } else {
+                None
+            };
+            if next_cursor != last_cursor {
+                last_cursor = next_cursor;
+                match next_cursor {
+                    Some((qx, qy)) => {
+                        let _ = win.emit(
+                            "pet-cursor",
+                            serde_json::json!([qx as f64 / 1000.0, qy as f64 / 1000.0]),
+                        );
+                    }
+                    None => {
+                        let _ = win.emit("pet-cursor", serde_json::json!(null));
+                    }
+                }
+            }
         }
     });
 }
@@ -881,6 +970,14 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // Prevent duplicate pets on double-launch: gently bring the existing Chiikawa forward!
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.set_focus();
+                emit_cmd(app, "ping-wake", serde_json::json!(null));
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -920,8 +1017,11 @@ pub fn run() {
                 roam_item: Mutex::new(None),
                 sound_item: Mutex::new(None),
                 power_item: Mutex::new(None),
+                water_item: Mutex::new(None),
+                offwork_item: Mutex::new(None),
                 pin_item: Mutex::new(None),
                 lock_item: Mutex::new(None),
+                autostart_item: Mutex::new(None),
             });
 
             if let Some(win) = app.get_webview_window("main") {
@@ -948,7 +1048,6 @@ pub fn run() {
 
                 let _ = win.show();
 
-                // Track window movements for exact lift-drop detection + debounced config saving
                 let move_handle = handle.clone();
                 let move_motion = motion.clone();
                 win.on_window_event(move |event| {
@@ -957,7 +1056,6 @@ pub fn run() {
                             move_motion.lift_moved.store(true, Ordering::Relaxed);
                             move_motion.last_move_ms.store(now_ms(), Ordering::Relaxed);
                         }
-                        // Only save to disk when not mid-walk to avoid disk write churn!
                         if !move_motion.walk_active.load(Ordering::Relaxed) {
                             let st = move_handle.state::<AppState>();
                             if let Ok(mut c) = st.config.lock() {
@@ -968,32 +1066,47 @@ pub fn run() {
                         }
                     }
                 });
-
-                // Handle right-click popup menu selections directly on window
-                let menu_handle = handle.clone();
-                win.on_menu_event(move |_w, event| {
-                    handle_menu_action(&menu_handle, event.id().as_ref());
-                });
             }
 
-            // Build Native System Tray Menu
-            let (menu, roam_item, sound_item, power_item, pin_item, lock_item, _auto_item) =
-                build_pet_menu(&handle, &cfg, true)?;
+            // Single global menu event listener handles BOTH the tray menu and
+            // right-click popup_menu exactly once (registering both win.on_menu_event
+            // and tray.on_menu_event causes every toggle to fire twice!).
+            app.on_menu_event(|app, event| {
+                handle_menu_action(app, event.id().as_ref());
+            });
 
+            let (menu, checks) = build_pet_menu(&handle, &cfg, true)?;
             {
                 let st = app.state::<AppState>();
-                if let Ok(mut g) = st.roam_item.lock() { *g = Some(roam_item); };
-                if let Ok(mut g) = st.sound_item.lock() { *g = Some(sound_item); };
-                if let Ok(mut g) = st.power_item.lock() { *g = Some(power_item); };
-                if let Ok(mut g) = st.pin_item.lock() { *g = Some(pin_item); };
-                if let Ok(mut g) = st.lock_item.lock() { *g = Some(lock_item); };
+                if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
+                if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
+                if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
+                if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
+                if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
+                if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
+                if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
+                if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };
             }
 
             let tray_builder = TrayIconBuilder::with_id("chiikawa-tray")
                 .tooltip("原皮吉伊桌宠")
                 .menu(&menu)
-                .on_menu_event(|app, event| {
-                    handle_menu_action(app, event.id().as_ref());
+                .on_tray_icon_event(|tray, event| {
+                    // On Windows, left-clicking tray icon quickly brings Chiikawa forward!
+                    #[cfg(not(target_os = "macos"))]
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if let Some(win) = tray.app_handle().get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    #[cfg(target_os = "macos")]
+                    let _ = (tray, event);
                 });
 
             #[cfg(target_os = "macos")]

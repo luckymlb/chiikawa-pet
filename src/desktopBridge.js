@@ -31,6 +31,9 @@ export function createDesktopBridge() {
       onHoverChange() {
         return () => {};
       },
+      onCursorMove() {
+        return () => {};
+      },
       onDropped() {
         return () => {};
       },
@@ -90,6 +93,15 @@ export function createDesktopBridge() {
     },
     onHoverChange(cb) {
       return subscribe('pet-hover', (val) => cb(Boolean(val)));
+    },
+    onCursorMove(cb) {
+      return subscribe('pet-cursor', (pos) => {
+        if (Array.isArray(pos) && pos.length >= 2) {
+          cb(Number(pos[0]), Number(pos[1]));
+        } else {
+          cb(null, null);
+        }
+      });
     },
     onDropped(cb) {
       return subscribe('pet-dropped', (snapped) => cb(Boolean(snapped)));

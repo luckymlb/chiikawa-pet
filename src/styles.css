@@ -96,13 +96,14 @@ body.is-desktop .web-only {
   transform: translateX(-50%) scale(0.75) translateY(5px);
 }
 
-/* Keep speech bubble cleanly below the focus timer pill (zero overlap!) */
-.pet-stage.is-focusing .speech-bubble {
+/* Keep speech bubble cleanly below the focus or weeding top pill (zero overlap!) */
+.pet-stage.is-focusing .speech-bubble,
+.pet-stage.is-weeding .speech-bubble {
   top: 36px;
 }
 
-/* Never overlap speech bubble with the open fortune card or onboarding guide */
-.pet-stage.has-fortune .speech-bubble,
+/* Never overlap speech bubble with open cards */
+.pet-stage.has-card .speech-bubble,
 .pet-stage.has-guide .speech-bubble {
   opacity: 0;
   pointer-events: none;
@@ -170,19 +171,22 @@ body.is-desktop .web-only {
   cursor: pointer;
 }
 
-.guide-skip:hover {
+.guide-skip:hover,
+.guide-skip.is-hovered {
   color: var(--ink);
 }
 
 .guide-done-inline {
-  padding: 2px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1.5px solid var(--ink);
   background: linear-gradient(180deg, #ff9eb5 0%, #f27c98 100%);
   color: #fffdf9;
-  font-size: 10px;
+  font-size: 9.8px;
   font-weight: 800;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   box-shadow: 0 2px 5px rgba(217, 65, 84, 0.22);
   transition: transform 0.14s ease, filter 0.14s ease;
@@ -192,7 +196,8 @@ body.is-desktop .web-only {
   display: none;
 }
 
-.guide-done-inline:hover {
+.guide-done-inline:hover,
+.guide-done-inline.is-hovered {
   filter: brightness(1.05);
   transform: scale(1.04);
 }
@@ -211,16 +216,87 @@ body.is-desktop .web-only {
   line-height: 1.32;
 }
 
-/* Highlight dock softly during final onboarding step */
+.guide-card.is-slim {
+  padding: 3px 5px 3px 8px;
+  border-radius: 999px;
+}
+
+@media (max-height: 200px) {
+  .guide-card.is-slim {
+    top: 3px;
+    padding: 2px 4px 2px 7px;
+  }
+  .dock-popover {
+    bottom: 36px;
+    padding: 4.5px 5.5px 5px;
+  }
+  .pop-label {
+    margin-bottom: 3px;
+  }
+  .pop-item {
+    padding: 3px 3px;
+  }
+  .pop-toggle-row {
+    padding: 3px 5px;
+  }
+}
+
+.guide-card.is-slim .guide-top {
+  margin-bottom: 0;
+  gap: 6px;
+}
+
+.guide-card.is-slim .guide-dots,
+.guide-card.is-slim .guide-title,
+.guide-card.is-slim .guide-sub {
+  display: none;
+}
+
+.guide-slim-text {
+  color: var(--ink);
+  font-size: clamp(9.2px, 4.3vw, 10.3px);
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-slim-text.hidden {
+  display: none;
+}
+
+/* Highlight dock softly during onboarding steps ③ ④ ⑤ */
 .pet-stage.guide-highlight-dock .mini-dock {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
   pointer-events: auto;
   border-color: var(--berry);
-  box-shadow: 0 0 0 3px rgba(255, 158, 181, 0.42), 0 6px 18px rgba(42, 28, 25, 0.2);
+  box-shadow: 0 0 0 3px rgba(255, 158, 181, 0.36), 0 6px 18px rgba(42, 28, 25, 0.2);
 }
 
-/* Compact pastel hover dock (scales cleanly at 170px / 220px / 280px) */
+.pet-stage.guide-dim-others .dock-btn:not(.guide-pulse) {
+  opacity: 0.42;
+}
+
+.dock-btn.guide-pulse {
+  background: rgba(255, 158, 181, 0.42);
+  border-color: var(--berry);
+  box-shadow: 0 0 0 2px rgba(255, 158, 181, 0.6);
+  animation: guidePulse 1.15s ease-in-out infinite;
+}
+
+@keyframes guidePulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 2px rgba(255, 158, 181, 0.65);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.14);
+    box-shadow: 0 0 0 5px rgba(255, 158, 181, 0.25);
+  }
+}
+
+/* Compact 5-button grouped pastel hover dock (scales cleanly at 170px / 220px / 280px) */
 .mini-dock {
   position: absolute;
   bottom: 5px;
@@ -228,8 +304,8 @@ body.is-desktop .web-only {
   transform: translateX(-50%) translateY(8px);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px 5px;
+  gap: 3px;
+  padding: 3px 6px;
   border-radius: 999px;
   background: var(--panel-bg);
   border: 1.5px solid var(--panel-border);
@@ -250,12 +326,13 @@ body:not(.is-desktop) .mini-dock {
 }
 
 .dock-btn {
-  width: clamp(22px, 11.8vw, 26px);
-  height: clamp(22px, 11.8vw, 26px);
+  position: relative;
+  width: clamp(24px, 12.6vw, 28px);
+  height: clamp(24px, 12.6vw, 28px);
   border-radius: 50%;
   border: 1.5px solid transparent;
   background: transparent;
-  font-size: clamp(11px, 5.8vw, 13px);
+  font-size: clamp(11.5px, 6vw, 13.5px);
   line-height: 1;
   display: inline-flex;
   align-items: center;
@@ -264,63 +341,210 @@ body:not(.is-desktop) .mini-dock {
   transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
-.dock-btn:hover {
-  background: var(--pink-soft);
-  border-color: rgba(217, 65, 84, 0.28);
-  transform: translateY(-1px) scale(1.08);
+.dock-btn:hover,
+.dock-btn.is-hovered {
+  background: rgba(255, 158, 181, 0.36);
+  border-color: rgba(217, 65, 84, 0.42);
+  transform: translateY(-1.5px) scale(1.1);
 }
 
 .dock-btn:active {
   transform: scale(0.92);
 }
 
-.dock-btn.is-active {
-  background: rgba(255, 158, 181, 0.34);
-  border-color: rgba(217, 65, 84, 0.45);
+.dock-btn.is-active,
+.dock-btn.is-open {
+  background: rgba(255, 158, 181, 0.36);
+  border-color: rgba(217, 65, 84, 0.5);
 }
 
-/* Responsive Treat Picker Popover */
-.treat-menu {
+.dock-btn.has-dot::after {
+  content: '';
   position: absolute;
-  bottom: 38px;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--berry);
+  border: 1px solid #fffdf9;
+}
+
+/* Unified Grouped Dock Popover Card (anchored cleanly above the 5-button dock) */
+.dock-popover {
+  position: absolute;
+  bottom: clamp(39px, 19vh, 45px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(176px, calc(100vw - 12px));
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
-  padding: 6px;
+  width: min(194px, calc(100vw - 10px));
+  padding: 6px 7px 7px;
   border-radius: 13px;
-  background: var(--panel-bg);
+  background: linear-gradient(165deg, rgba(255, 253, 249, 0.98) 0%, rgba(255, 244, 247, 0.98) 100%);
   border: 2px solid var(--ink);
-  box-shadow: 0 8px 22px rgba(42, 28, 25, 0.22);
-  z-index: 30;
+  box-shadow: 0 9px 24px rgba(42, 28, 25, 0.22);
+  z-index: 32;
+  animation: dockPopUp 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.treat-menu.hidden {
+.dock-popover.hidden {
   display: none;
 }
 
-.treat-item {
+@keyframes dockPopUp {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+.pop-label {
+  color: #8f6f6a;
+  font-size: clamp(8.8px, 4.3vw, 9.8px);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+  padding-left: 1px;
+}
+
+.pop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.pop-item {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 4px 5px;
+  padding: 4.5px 4px;
   border-radius: 8px;
-  border: 1px solid rgba(62, 44, 38, 0.12);
+  border: 1px solid rgba(62, 44, 38, 0.13);
   background: #fff;
   color: var(--ink);
-  font-size: clamp(9.5px, 4.8vw, 11px);
-  font-weight: 600;
+  font-size: clamp(9.2px, 4.6vw, 10.6px);
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
 }
 
-.treat-item:hover {
+.pop-item:hover,
+.pop-item.is-hovered {
   background: #ffeef2;
-  transform: scale(1.03);
+  border-color: rgba(217, 65, 84, 0.32);
+  transform: translateY(-0.5px);
+}
+
+.pop-item:active {
+  transform: scale(0.96);
+}
+
+.pop-item.is-on {
+  background: rgba(255, 158, 181, 0.28);
+  border-color: rgba(217, 65, 84, 0.48);
+  color: var(--ink);
+}
+
+.pop-pose-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3.5px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(62, 44, 38, 0.14);
+}
+
+.pop-chip {
+  padding: 3px 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(62, 44, 38, 0.11);
+  background: rgba(255, 255, 255, 0.85);
+  color: #6b5551;
+  font-size: clamp(8.6px, 4.2vw, 9.8px);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.pop-chip:hover,
+.pop-chip.is-hovered {
+  background: #ffeef2;
+  color: var(--ink);
+}
+
+.pop-focus-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+#tools-focus-running {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.pop-focus-row.hidden {
+  display: none;
+}
+
+.pop-divider {
+  height: 1px;
+  background: rgba(62, 44, 38, 0.12);
+  margin: 5px 0;
+}
+
+.pop-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pop-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(62, 44, 38, 0.13);
+  background: #fff;
+  color: var(--ink);
+  font-size: clamp(9.2px, 4.5vw, 10.4px);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.pop-toggle-row:hover,
+.pop-toggle-row.is-hovered {
+  background: #ffeef2;
+  border-color: rgba(217, 65, 84, 0.34);
+}
+
+.pop-toggle-row.is-on {
+  background: rgba(255, 158, 181, 0.2);
+  border-color: rgba(217, 65, 84, 0.45);
+}
+
+.pop-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(62, 44, 38, 0.09);
+  color: #7c625d;
+  font-size: clamp(8.5px, 4vw, 9.4px);
+  font-weight: 800;
+}
+
+.pop-toggle-row.is-on .pop-pill {
+  background: var(--berry);
+  color: #fffdf9;
 }
 
 /* Responsive Daily Lucky Fortune Omikuji Card (never clips at 170px!) */
@@ -384,7 +608,8 @@ body:not(.is-desktop) .mini-dock {
   cursor: pointer;
 }
 
-.fortune-close:hover {
+.fortune-close:hover,
+.fortune-close.is-hovered {
   background: rgba(217, 65, 84, 0.2);
 }
 
@@ -423,8 +648,246 @@ body:not(.is-desktop) .mini-dock {
   transition: background 0.15s ease;
 }
 
-.fortune-redraw:hover {
+.fortune-redraw:hover,
+.fortune-redraw.is-hovered {
   background: rgba(255, 158, 181, 0.38);
+}
+
+/* Companion Diary Card (📓 陪伴小本本) */
+.diary-card,
+.offwork-card {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(198px, calc(100vw - 10px));
+  padding: 7px 9px 8px;
+  border-radius: 13px;
+  background: linear-gradient(160deg, #fffdf9 0%, #fff2f5 100%);
+  border: 2px solid var(--ink);
+  box-shadow: 0 9px 22px rgba(62, 44, 38, 0.22);
+  z-index: 36;
+  animation: popIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.diary-card.hidden,
+.offwork-card.hidden {
+  display: none;
+}
+
+.diary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+
+.diary-title-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 158, 181, 0.34);
+  border: 1px solid rgba(217, 65, 84, 0.35);
+  color: var(--ink);
+  font-size: 9.8px;
+  font-weight: 800;
+}
+
+.diary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+.diary-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3.5px 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(62, 44, 38, 0.1);
+}
+
+.ds-val {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.ds-lbl {
+  color: #8b706a;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.diary-offwork {
+  margin-bottom: 5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(255, 226, 173, 0.35);
+  color: #6b4c3b;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.diary-offwork.hidden {
+  display: none;
+}
+
+.diary-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  justify-content: center;
+}
+
+.d-badge {
+  padding: 1.5px 5px;
+  border-radius: 999px;
+  font-size: 8.8px;
+  font-weight: 700;
+  border: 1px solid rgba(62, 44, 38, 0.14);
+  background: #fff;
+  color: var(--ink);
+}
+
+.d-badge.is-locked {
+  opacity: 0.38;
+  filter: grayscale(1);
+}
+
+/* Off-Work Countdown Setup Card */
+.offwork-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  margin-bottom: 5px;
+}
+
+.ow-preset {
+  padding: 3.5px 0;
+  border-radius: 7px;
+  border: 1px solid rgba(62, 44, 38, 0.16);
+  background: #fff;
+  color: var(--ink);
+  font-size: 9.8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ow-preset:hover,
+.ow-preset.is-hovered {
+  background: #ffeef2;
+  border-color: var(--berry);
+}
+
+.offwork-custom {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.offwork-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 5px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(62, 44, 38, 0.22);
+  background: #fff;
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  outline: none;
+}
+
+.ow-save {
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1.5px solid var(--ink);
+  background: #ff9eb5;
+  color: #fffdf9;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ow-save:hover,
+.ow-save.is-hovered {
+  filter: brightness(1.05);
+}
+
+.offwork-status {
+  color: #7c625d;
+  font-size: 9.8px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ow-clear {
+  margin-top: 4px;
+  width: 100%;
+  padding: 2.5px 0;
+  border-radius: 7px;
+  border: 1px solid rgba(62, 44, 38, 0.16);
+  background: rgba(62, 44, 38, 0.06);
+  color: #7c625d;
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ow-clear.hidden {
+  display: none;
+}
+
+/* Weeding Mini-Game Top Pill */
+.weed-pill {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 5px 2.5px 9px;
+  border-radius: 999px;
+  background: rgba(244, 255, 245, 0.96);
+  border: 1.5px solid var(--ink);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(62, 44, 38, 0.16);
+  z-index: 27;
+}
+
+.weed-pill.hidden {
+  display: none;
+}
+
+/* Focus Duration Buttons inside Tools Popover (15 / 25 / 45 min) */
+.focus-opt {
+  padding: 4px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(62, 44, 38, 0.14);
+  background: #fff;
+  color: var(--ink);
+  font-size: clamp(9.5px, 4.6vw, 10.5px);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.focus-opt:hover,
+.focus-opt.is-hovered,
+.focus-opt.is-default {
+  background: #ffeef2;
+  border-color: rgba(217, 65, 84, 0.42);
 }
 
 /* Tiny Pomodoro Focus Timer Pill */
@@ -435,8 +898,8 @@ body:not(.is-desktop) .mini-dock {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2.5px 5px 2.5px 9px;
+  gap: 4px;
+  padding: 2px 4px 2px 7px;
   border-radius: 999px;
   background: rgba(255, 252, 247, 0.96);
   border: 1.5px solid var(--ink);
@@ -452,12 +915,34 @@ body:not(.is-desktop) .mini-dock {
   display: none;
 }
 
+.focus-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  padding: 1px 3px;
+}
+
+.focus-toggle:hover,
+.focus-toggle.is-hovered {
+  color: var(--berry);
+}
+
 .focus-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--berry);
   animation: pulseDot 1.4s ease-in-out infinite;
+}
+
+.focus-dot.is-paused {
+  background: #e5a93c;
+  animation: none;
 }
 
 @keyframes pulseDot {
@@ -481,7 +966,8 @@ body:not(.is-desktop) .mini-dock {
   transition: background 0.14s ease, color 0.14s ease;
 }
 
-.focus-stop:hover {
+.focus-stop:hover,
+.focus-stop.is-hovered {
   background: rgba(217, 65, 84, 0.18);
   color: var(--berry);
 }

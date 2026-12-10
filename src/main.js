@@ -1,6 +1,12 @@
 import './styles.css';
 import { ChiikawaRenderer } from './pet/ChiikawaRenderer.js';
 import { getOrDrawDailyFortune } from './pet/fortunes.js';
+import {
+  getDiarySummary,
+  getOffworkStatus,
+  recordDiaryEvent,
+  touchDiaryToday,
+} from './pet/diary.js';
 import { PetAudio } from './pet/audio.js';
 import { createDesktopBridge } from './desktopBridge.js';
 
@@ -29,6 +35,7 @@ function savePrefs(patch) {
 }
 
 const prefs = loadPrefs();
+touchDiaryToday();
 
 // DOM elements
 const stageEl = document.getElementById('pet-stage');
@@ -41,91 +48,177 @@ const fortuneTitle = document.getElementById('fortune-title');
 const fortuneDesc = document.getElementById('fortune-desc');
 const btnFortuneClose = document.getElementById('btn-fortune-close');
 const btnFortuneRedraw = document.getElementById('btn-fortune-redraw');
+
+const diaryCard = document.getElementById('diary-card');
+const diaryTopTitle = document.getElementById('diary-top-title');
+const dsDays = document.getElementById('ds-days');
+const dsPets = document.getElementById('ds-pets');
+const dsTreats = document.getElementById('ds-treats');
+const dsWork = document.getElementById('ds-work');
+const diaryOffwork = document.getElementById('diary-offwork');
+const diaryBadges = document.getElementById('diary-badges');
+const btnDiaryClose = document.getElementById('btn-diary-close');
+
+const offworkCard = document.getElementById('offwork-card');
+const offworkInput = document.getElementById('offwork-input');
+const offworkStatus = document.getElementById('offwork-status');
+const btnOffworkClose = document.getElementById('btn-offwork-close');
+const btnOffworkSave = document.getElementById('btn-offwork-save');
+const btnOffworkClear = document.getElementById('btn-offwork-clear');
+
+const weedPill = document.getElementById('weed-pill');
+const weedProgressEl = document.getElementById('weed-progress');
+const btnWeedStop = document.getElementById('btn-weed-stop');
+
 const focusPill = document.getElementById('focus-pill');
+const focusDot = document.getElementById('focus-dot');
 const focusTimeEl = document.getElementById('focus-time');
+const btnFocusToggle = document.getElementById('btn-focus-toggle');
 const btnFocusStop = document.getElementById('btn-focus-stop');
+
 const guideCard = document.getElementById('guide-card');
 const guideDots = document.getElementById('guide-dots');
+const guideSlimText = document.getElementById('guide-slim-text');
 const guideTitle = document.getElementById('guide-title');
 const guideSub = document.getElementById('guide-sub');
 const btnGuideSkip = document.getElementById('btn-guide-skip');
+const btnGuideNext = document.getElementById('btn-guide-next');
 const btnGuideDone = document.getElementById('btn-guide-done');
+
+// Grouped 5-button dock & popovers
+const playMenu = document.getElementById('play-menu');
 const treatMenu = document.getElementById('treat-menu');
-const btnBrave = document.getElementById('btn-brave');
-const btnTreat = document.getElementById('btn-treat');
-const btnFortune = document.getElementById('btn-fortune');
-const btnRoam = document.getElementById('btn-roam');
-const btnFocus = document.getElementById('btn-focus');
-const btnSound = document.getElementById('btn-sound');
+const toolsMenu = document.getElementById('tools-menu');
+const prefsMenu = document.getElementById('prefs-menu');
+
+const btnDockPlay = document.getElementById('btn-dock-play');
+const btnDockTreat = document.getElementById('btn-dock-treat');
+const btnDockTools = document.getElementById('btn-dock-tools');
+const btnDockDiary = document.getElementById('btn-dock-diary');
+const btnDockPrefs = document.getElementById('btn-dock-prefs');
+
+const toolsFocusIdle = document.getElementById('tools-focus-idle');
+const toolsFocusRunning = document.getElementById('tools-focus-running');
+const btnToolsPause = document.getElementById('btn-tools-pause');
+const btnToolsStop = document.getElementById('btn-tools-stop');
+const btnToolsWater = document.getElementById('btn-tools-water');
+const badgeToolsWater = document.getElementById('badge-tools-water');
+const btnToolsOffwork = document.getElementById('btn-tools-offwork');
+const badgeToolsOffwork = document.getElementById('badge-tools-offwork');
+
+const btnPrefRoam = document.getElementById('btn-pref-roam');
+const iconPrefRoam = document.getElementById('icon-pref-roam');
+const lblPrefRoam = document.getElementById('lbl-pref-roam');
+const btnPrefSound = document.getElementById('btn-pref-sound');
+const iconPrefSound = document.getElementById('icon-pref-sound');
+const lblPrefSound = document.getElementById('lbl-pref-sound');
+const btnPrefPower = document.getElementById('btn-pref-power');
+const lblPrefPower = document.getElementById('lbl-pref-power');
+const btnPrefGuide = document.getElementById('btn-pref-guide');
 
 const renderer = new ChiikawaRenderer(canvasEl);
 const audio = new PetAudio(); // Default MUTED on fresh install!
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CHIIKAWA PET STATE MACHINE
-// Design principle: "Calm & unobtrusive when left alone; rich & lively when actively played with"
+// Principle: "Calm & unobtrusive when left alone; rich & lively when actively played with"
 // ─────────────────────────────────────────────────────────────────────────────
-const AUTO_SLEEP_AFTER_SEC = 180; // Auto-nap peacefully after 3 minutes of no interaction
+const LONG_IDLE_AFTER_SEC = 540; // After 9 min untouched -> ultra-slow serene rhythm (3–5 min per pose)
 
 const state = {
   time: 0,
   mode: 'idle', // idle | walk | study | sleep | pochette | happy | pet | cry | brave | eat | celebrate | pomodoro
-  modeTimer: 38, // Start calm & quiet
+  modeTimer: 38,
   facing: -1,
   skinIndex: 0,
   roamEnabled: prefs.roamEnabled !== false,
   powerSave: Boolean(prefs.powerSave),
+  waterReminder: Boolean(prefs.waterReminder),
+  offworkTime: prefs.offworkTime || null,
   isDragging: false,
   guideTarget: null, // 'head' | 'belly' | null
+  weeds: [], // active grass tufts for "🌿 一起拔草解压"
   treat: 'cake',
+  eatQuiet: false, // true = silent automatic snacking; false = user-fed lively munching
+  isLateNight: false,
   petLevel: 1,
   isBlinking: false,
   blinkTimer: 3.4,
+  doubleBlinkPhase: 0, // 0=normal, 1=1st blink, 2=brief open, 3=2nd blink
   squish: 0,
   squishPhase: 0,
   talking: false,
   lastActivePlaySec: 0,
 };
 
+let wakeRenderLoop = () => {};
+
 function markActivePlay() {
   state.lastActivePlaySec = state.time;
+  wakeRenderLoop();
 }
 
-function syncRoamButtonUI() {
-  btnRoam.classList.toggle('is-active', state.roamEnabled && !state.powerSave);
-  btnRoam.textContent = state.roamEnabled ? '🐾' : '🏠';
-  btnRoam.title = state.roamEnabled
-    ? '当前：自由漫步（点击切换安静蹲角）'
-    : '当前：安静蹲角（点击切换自由漫步）';
+let focusRemainingSec = 0;
+let focusPaused = false;
+let focusInterval = null;
+
+function syncDockStateUI() {
+  // Dock button open/active/dot indicators
+  btnDockPlay.classList.toggle('is-open', !playMenu.classList.contains('hidden'));
+  btnDockTreat.classList.toggle('is-open', !treatMenu.classList.contains('hidden'));
+  btnDockTools.classList.toggle('is-open', !toolsMenu.classList.contains('hidden'));
+  btnDockTools.classList.toggle('is-active', focusRemainingSec > 0);
+  btnDockTools.classList.toggle('has-dot', Boolean(state.waterReminder || state.offworkTime));
+  btnDockDiary.classList.toggle('is-open', !diaryCard.classList.contains('hidden'));
+  btnDockPrefs.classList.toggle('is-open', !prefsMenu.classList.contains('hidden'));
+  btnDockPrefs.classList.toggle('has-dot', Boolean(state.powerSave));
+
+  // Tools popover: Focus running vs idle + Water / Off-work status badges
+  const focusing = focusRemainingSec > 0;
+  toolsFocusIdle.classList.toggle('hidden', focusing);
+  toolsFocusRunning.classList.toggle('hidden', !focusing);
+  if (focusing) {
+    btnToolsPause.textContent = focusPaused ? '▶ 继续专注' : '⏸ 暂停专注';
+  }
+  btnToolsWater.classList.toggle('is-on', state.waterReminder);
+  badgeToolsWater.textContent = state.waterReminder ? '已开' : '关';
+  btnToolsOffwork.classList.toggle('is-on', Boolean(state.offworkTime));
+  badgeToolsOffwork.textContent = state.offworkTime || '未设';
+
+  // Prefs popover: Roam / Sound / Power-save switches
+  const roamOn = state.roamEnabled && !state.powerSave;
+  btnPrefRoam.classList.toggle('is-on', roamOn);
+  iconPrefRoam.textContent = state.roamEnabled ? '🐾' : '🏠';
+  lblPrefRoam.textContent = state.roamEnabled ? '自由漫步' : '安静蹲角';
+
+  const soundOn = audio.enabled;
+  btnPrefSound.classList.toggle('is-on', soundOn);
+  iconPrefSound.textContent = soundOn ? '🔊' : '🔇';
+  lblPrefSound.textContent = soundOn ? '声音已开' : '已静音';
+
+  btnPrefPower.classList.toggle('is-on', state.powerSave);
+  lblPrefPower.textContent = state.powerSave ? '省电中' : '省电休眠';
 }
 
-function syncSoundButtonUI(enabled) {
-  btnSound.textContent = enabled ? '🔊' : '🔇';
-  btnSound.classList.toggle('is-active', enabled);
-  btnSound.title = enabled ? '声音已开启（点击静音）' : '声音已静音（点击开启）';
-}
-
-syncRoamButtonUI();
 if (prefs.soundEnabled === true) {
   audio.setEnabled(true);
-  syncSoundButtonUI(true);
-} else {
-  syncSoundButtonUI(false);
 }
+syncDockStateUI();
 
 desktop.getInitialConfig().then((cfg) => {
   if (!cfg) return;
   state.roamEnabled = Boolean(cfg.roam_enabled);
   state.powerSave = Boolean(cfg.power_save);
+  state.waterReminder = Boolean(cfg.water_reminder);
+  state.offworkTime = cfg.offwork_time || null;
   audio.setEnabled(Boolean(cfg.sound_enabled));
-  syncRoamButtonUI();
-  syncSoundButtonUI(Boolean(cfg.sound_enabled));
+  syncDockStateUI();
   if (state.powerSave) {
     setMode('sleep', 99999, null);
   }
 });
 
-// Speech bubble helper (ONLY used during active user interaction!)
+// Speech bubble helper (ONLY used for active user interaction or opted-in reminders!)
 let bubbleTimeout = null;
 function say(text, durationMs = 2000) {
   if (!text) return;
@@ -142,6 +235,7 @@ function say(text, durationMs = 2000) {
 function triggerSquish(amount = 0.75) {
   state.squish = Math.min(1.15, state.squish + amount);
   state.squishPhase = 0;
+  wakeRenderLoop();
 }
 
 function syncRustWalk() {
@@ -149,7 +243,9 @@ function syncRustWalk() {
     state.mode === 'walk' &&
     state.roamEnabled &&
     !state.powerSave &&
-    !state.isDragging;
+    !state.isDragging &&
+    state.weeds.length === 0 &&
+    !isGuideActive();
   desktop.setWalkState(walking, state.facing);
 }
 
@@ -160,52 +256,149 @@ function setMode(nextMode, durationSec = 35, speech = null) {
     state.petLevel = 1;
   }
   syncRustWalk();
+  wakeRenderLoop();
   if (speech) {
-    say(speech, Math.min(2400, Math.max(1500, durationSec * 800)));
+    say(speech, Math.min(2600, Math.max(1500, durationSec * 800)));
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CALM, UNOBTRUSIVE PASSIVE AUTONOMOUS PACE (ZERO AUTO SPEECH BUBBLES!)
+// NATURAL CIRCADIAN QUIET COMPANION RHYTHM (ZERO AUTO SPEECH BUBBLES!)
 // ─────────────────────────────────────────────────────────────────────────────
-const QUIET_COMPANION_MODES = [
-  { mode: 'idle', dur: [32, 55] },
-  { mode: 'idle', dur: [30, 50] },
-  { mode: 'study', dur: [45, 75] },
-  { mode: 'pochette', dur: [40, 65] },
-  { mode: 'sleep', dur: [55, 95] },
-];
+function pickTimeAppropriateTreat(h, hm) {
+  // Lunch (11:30 - 13:00): ramen or cake
+  if (hm >= 11 * 60 + 30 && hm <= 13 * 60) {
+    return Math.random() < 0.55 ? 'ramen' : 'cake';
+  }
+  // Afternoon tea (15:00 - 16:30): cake or gingerbread
+  if (hm >= 15 * 60 && hm <= 16 * 60 + 30) {
+    return Math.random() < 0.6 ? 'cake' : 'gingerbread';
+  }
+  // Dinner (17:30 - 19:30): ramen, cake, or gingerbread
+  if (hm >= 17 * 60 + 30 && hm <= 19 * 60 + 30) {
+    const r = Math.random();
+    return r < 0.5 ? 'ramen' : r < 0.8 ? 'cake' : 'gingerbread';
+  }
+  // Evening wind-down (20:00 - 22:30): warm milk
+  if (hm >= 20 * 60 && hm <= 22 * 60 + 30) {
+    return 'milk';
+  }
+  return h < 12 ? 'milk' : 'cake';
+}
 
-let focusRemainingSec = 0;
-let focusInterval = null;
+function isMealOrSnackWindow(hm) {
+  return (
+    (hm >= 11 * 60 + 30 && hm <= 13 * 60) ||
+    (hm >= 15 * 60 && hm <= 16 * 60 + 30) ||
+    (hm >= 17 * 60 + 30 && hm <= 19 * 60 + 30) ||
+    (hm >= 20 * 60 && hm <= 22 * 60 + 30)
+  );
+}
+
+function pickLongIdleSereneMode() {
+  // After 9 min untouched: ultra-slow serene companion life (each state lasts 3–5 min!)
+  // Mostly peaceful napping & quiet idle, with occasional quiet reading or meal-hour snacking.
+  const now = new Date();
+  const h = now.getHours();
+  const hm = h * 60 + now.getMinutes();
+
+  if (h >= 23 || h < 6) {
+    return Math.random() < 0.82
+      ? { mode: 'sleep', dur: [210, 330] }
+      : { mode: 'idle', dur: [150, 240] };
+  }
+
+  if (isMealOrSnackWindow(hm) && Math.random() < 0.14) {
+    state.treat = pickTimeAppropriateTreat(h, hm);
+    state.eatQuiet = true;
+    return { mode: 'eat', dur: [35, 55] };
+  }
+
+  const r = Math.random();
+  if (r < 0.56) return { mode: 'sleep', dur: [200, 310] };
+  if (r < 0.78) return { mode: 'idle', dur: [150, 240] };
+  if (r < 0.92) return { mode: 'study', dur: [180, 270] };
+  return { mode: 'pochette', dur: [150, 220] };
+}
+
+function pickCircadianQuietMode() {
+  const now = new Date();
+  const h = now.getHours();
+  const hm = h * 60 + now.getMinutes();
+
+  // Late night (23:00 - 05:59): very sleepy & serene, zero roaming
+  if (h >= 23 || h < 6) {
+    return Math.random() < 0.76
+      ? { mode: 'sleep', dur: [80, 140] }
+      : { mode: 'idle', dur: [45, 75] };
+  }
+
+  // Meal / tea / warm-milk windows: occasional silent cozy snacking
+  const isMainMeal =
+    (hm >= 11 * 60 + 30 && hm <= 13 * 60) || (hm >= 17 * 60 + 30 && hm <= 19 * 60 + 30);
+  const snackProb = isMainMeal ? 0.2 : isMealOrSnackWindow(hm) ? 0.12 : 0;
+  if (snackProb > 0 && Math.random() < snackProb) {
+    state.treat = pickTimeAppropriateTreat(h, hm);
+    state.eatQuiet = true;
+    return { mode: 'eat', dur: [24, 38] };
+  }
+
+  // Morning (06:00 - 09:59): fresh awake energy (less sleepy)
+  if (h >= 6 && h < 10) {
+    const pool = [
+      { mode: 'idle', dur: [38, 62] },
+      { mode: 'pochette', dur: [45, 70] },
+      { mode: 'study', dur: [50, 80] },
+    ];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  // Regular daytime: calm, balanced quiet companion mix
+  const pool = [
+    { mode: 'idle', dur: [38, 65] },
+    { mode: 'idle', dur: [35, 58] },
+    { mode: 'study', dur: [50, 85] },
+    { mode: 'pochette', dur: [45, 72] },
+    { mode: 'sleep', dur: [65, 105] },
+  ];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 function pickNextQuietMode() {
   if (state.powerSave) {
     setMode('sleep', 99999, null);
     return;
   }
+  if (state.weeds.length > 0) {
+    setMode('idle', 60, null);
+    return;
+  }
   if (focusRemainingSec > 0) {
-    setMode('pomodoro', 60, null);
+    setMode(focusPaused ? 'idle' : 'pomodoro', 60, null);
     return;
   }
 
-  // After 3 minutes untouched -> settle peacefully into quiet nap (zero visual noise & lower CPU!)
+  // After 9 minutes untouched -> ultra-slow serene life (3–5 min per pose, never locked forever!)
   const untouchedSec = state.time - state.lastActivePlaySec;
-  if (untouchedSec >= AUTO_SLEEP_AFTER_SEC) {
-    setMode('sleep', 90 + Math.random() * 60, null);
+  if (untouchedSec >= LONG_IDLE_AFTER_SEC) {
+    let pick = pickLongIdleSereneMode();
+    if (pick.mode === state.mode && pick.mode !== 'sleep') {
+      pick = { mode: 'sleep', dur: [200, 300] };
+    }
+    const dur = pick.dur[0] + Math.random() * (pick.dur[1] - pick.dur[0]);
+    setMode(pick.mode, dur, null);
     return;
   }
 
-  // After a brief stroll, always settle calmly for a long rest (35-60s)
   if (state.mode === 'walk') {
-    const rest = Math.random() < 0.6
-      ? { mode: 'idle', dur: [35, 60] }
-      : { mode: 'study', dur: [45, 75] };
+    const rest =
+      Math.random() < 0.6
+        ? { mode: 'idle', dur: [38, 65] }
+        : { mode: 'study', dur: [50, 80] };
     setMode(rest.mode, rest.dur[0] + Math.random() * (rest.dur[1] - rest.dur[0]), null);
     return;
   }
 
-  // After an active play reaction finishes, gently settle into calm idle (no abrupt running off!)
   if (
     state.mode === 'pet' ||
     state.mode === 'happy' ||
@@ -214,28 +407,256 @@ function pickNextQuietMode() {
     state.mode === 'cry' ||
     state.mode === 'brave'
   ) {
-    setMode('idle', 32 + Math.random() * 24, null);
+    setMode('idle', 36 + Math.random() * 26, null);
     return;
   }
 
-  // Occasional gentle short walk in Roam mode (~22% chance, silent, no random stumbling)
-  if (state.roamEnabled && Math.random() < 0.22) {
+  // Occasional gentle short walk in Roam mode (daytime only, ~22% chance, silent)
+  const h = new Date().getHours();
+  if (state.roamEnabled && h >= 6 && h < 23 && Math.random() < 0.22) {
     state.facing = Math.random() > 0.5 ? 1 : -1;
     setMode('walk', 4.0 + Math.random() * 2.5, null);
     return;
   }
 
-  // Otherwise choose a serene, long-duration quiet pose (avoiding repeating the exact same non-idle pose)
-  let pick = QUIET_COMPANION_MODES[Math.floor(Math.random() * QUIET_COMPANION_MODES.length)];
-  if (pick.mode === state.mode && pick.mode !== 'idle') {
-    pick = QUIET_COMPANION_MODES[0];
+  let pick = pickCircadianQuietMode();
+  if (pick.mode === state.mode && pick.mode !== 'idle' && pick.mode !== 'sleep') {
+    pick = { mode: 'idle', dur: [36, 58] };
   }
   const dur = pick.dur[0] + Math.random() * (pick.dur[1] - pick.dur[0]);
   setMode(pick.mode, dur, null);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ACTIVE-PLAY INTERACTIONS (RICH WHEN PLAYING, ZERO ACCIDENTAL PASS-BY TRIGGERS!)
+// INTERACTIVE 5-STEP MICRO-ONBOARDING (v2: Showcases 5-Button Grouped Dock!)
+// ─────────────────────────────────────────────────────────────────────────────
+const ONBOARDING_KEY = 'chiikawa-onboarding-v2';
+let guideStep = -1;
+let guideLocked = false;
+let guideAdvanceTimer = null;
+let guideResumeStep = -1;
+
+function isGuideActive() {
+  return guideStep >= 0;
+}
+
+function clearGuideSpotlights() {
+  stageEl.classList.remove('guide-dim-others');
+  btnDockPlay.classList.remove('guide-pulse');
+  btnDockTools.classList.remove('guide-pulse');
+}
+
+function enterGuideSlimRibbon(text) {
+  clearGuideSpotlights();
+  guideCard.classList.add('is-slim');
+  guideSlimText.textContent = text;
+  guideSlimText.classList.remove('hidden');
+  btnGuideSkip.style.display = 'none';
+  btnGuideNext.classList.remove('hidden');
+  btnGuideDone.classList.add('hidden');
+}
+
+function updateGuideDots() {
+  const dots = guideDots.querySelectorAll('.g-dot');
+  dots.forEach((dot, idx) => {
+    dot.classList.toggle('is-active', idx === guideStep);
+    dot.classList.toggle('is-done', idx < guideStep);
+  });
+}
+
+function renderGuideStep(step) {
+  guideStep = step;
+  guideLocked = false;
+  clearTimeout(guideAdvanceTimer);
+  clearGuideSpotlights();
+  closeAllCards();
+
+  stageEl.classList.add('has-guide');
+  stageEl.classList.toggle('guide-highlight-dock', step >= 2);
+  guideCard.classList.remove('hidden', 'is-slim');
+  guideSlimText.classList.add('hidden');
+  btnGuideNext.classList.add('hidden');
+  btnGuideSkip.style.display = step === 4 ? 'none' : 'inline-block';
+  btnGuideDone.classList.toggle('hidden', step !== 4);
+  updateGuideDots();
+
+  if (step === 0) {
+    state.guideTarget = 'head';
+    guideTitle.textContent = '① 摸摸吉伊的头';
+    guideSub.textContent = '轻点或在头顶轻抚试试♪';
+  } else if (step === 1) {
+    state.guideTarget = 'belly';
+    pokeCount = 0;
+    guideTitle.textContent = '② 逗逗小肚子';
+    guideSub.textContent = '连点小肚子 3 下看看反应 (0/3)';
+  } else if (step === 2) {
+    state.guideTarget = null;
+    stageEl.classList.add('guide-dim-others');
+    btnDockPlay.classList.add('guide-pulse');
+    guideTitle.textContent = '③ 新面板 · 🎮 玩耍箱';
+    guideSub.textContent = '点底部闪烁的 🎮 看看拔草与抽签';
+  } else if (step === 3) {
+    state.guideTarget = null;
+    stageEl.classList.add('guide-dim-others');
+    btnDockTools.classList.add('guide-pulse');
+    guideTitle.textContent = '④ 专注钟 & 日常提醒';
+    guideSub.textContent = '点闪烁的 ⏱ 一键打工/喝水/下班';
+  } else if (step === 4) {
+    state.guideTarget = null;
+    guideTitle.textContent = '⑤ 拖我换位置 · 随时陪你';
+    guideSub.textContent = '拖近底边贴边 · 🍰投喂 📓本本 ⚙️开关';
+  }
+
+  updateOverlayLock();
+}
+
+function startOnboarding() {
+  if (state.powerSave) setPowerSave(false);
+  guideResumeStep = -1;
+  closeAllCards();
+  stopWeedingGame(false);
+  setMode('idle', 999, null);
+  renderGuideStep(0);
+}
+
+function finishOnboarding(celebrate = true) {
+  clearTimeout(guideAdvanceTimer);
+  guideStep = -1;
+  guideLocked = false;
+  guideResumeStep = -1;
+  state.guideTarget = null;
+  clearGuideSpotlights();
+  guideCard.classList.add('hidden');
+  guideCard.classList.remove('is-slim');
+  stageEl.classList.remove('has-guide', 'guide-highlight-dock');
+  closeAllCards();
+  try {
+    localStorage.setItem(ONBOARDING_KEY, 'done');
+  } catch {
+    // ignore
+  }
+  updateOverlayLock();
+
+  if (celebrate) {
+    markActivePlay();
+    setMode('celebrate', 3.6, '以后请多关照啦♪');
+    renderer.spawnBurst('heart', 5, 0, -100);
+    renderer.spawnBurst('sparkle', 6, 0, -104);
+    audio.playChristmasChime();
+  } else {
+    setMode('idle', 38, null);
+  }
+}
+
+function advanceGuideWithFeedback(doneTitle, doneSub, delayMs = 1150) {
+  if (guideLocked || !isGuideActive()) return;
+  guideLocked = true;
+  state.guideTarget = null;
+  const dots = guideDots.querySelectorAll('.g-dot');
+  if (dots[guideStep]) {
+    dots[guideStep].classList.remove('is-active');
+    dots[guideStep].classList.add('is-done');
+  }
+  guideTitle.textContent = doneTitle;
+  guideSub.textContent = doneSub;
+  const next = guideStep + 1;
+  guideAdvanceTimer = setTimeout(() => {
+    if (isGuideActive()) {
+      renderGuideStep(next);
+    }
+  }, delayMs);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10-SECOND HEALING MINI-GAME: "🌿 一起拔草解压"
+// ─────────────────────────────────────────────────────────────────────────────
+function startWeedingGame() {
+  markActivePlay();
+  if (state.powerSave) setPowerSave(false);
+  closeAllCards();
+  if (isGuideActive()) {
+    // Pause onboarding gracefully so user can enjoy trying the weeding mini-game mid-guide!
+    guideResumeStep = Math.min(4, guideStep + 1);
+    clearTimeout(guideAdvanceTimer);
+    guideStep = -1;
+    guideLocked = false;
+    state.guideTarget = null;
+    clearGuideSpotlights();
+    guideCard.classList.add('hidden');
+    guideCard.classList.remove('is-slim');
+    stageEl.classList.remove('has-guide', 'guide-highlight-dock');
+  }
+
+  const spots = [
+    { x: -74, y: -2, scale: 0.95 },
+    { x: -48, y: 6, scale: 1.05 },
+    { x: 48, y: 6, scale: 1.05 },
+    { x: 74, y: -2, scale: 0.95 },
+    { x: -64, y: -26, scale: 0.85 },
+  ];
+  state.weeds = spots.map((s, idx) => ({
+    id: idx,
+    x: s.x,
+    y: s.y,
+    scale: s.scale,
+    swayPhase: idx * 1.4,
+    pulled: false,
+  }));
+
+  weedProgressEl.textContent = '🌿 点小草拔掉它 (0/5)';
+  weedPill.classList.remove('hidden');
+  stageEl.classList.add('is-weeding');
+  setMode('idle', 999, null);
+  updateOverlayLock();
+}
+
+function stopWeedingGame(completed) {
+  if (!state.weeds.length && weedPill.classList.contains('hidden')) return;
+  state.weeds = [];
+  weedPill.classList.add('hidden');
+  stageEl.classList.remove('is-weeding');
+  updateOverlayLock();
+
+  if (completed) {
+    recordDiaryEvent('weedsPulled', 5);
+    setMode('celebrate', 4.6, '🌿 除草完成！赚到报酬啦♪');
+    renderer.spawnBurst('sparkle', 7, 0, -104);
+    renderer.spawnBurst('heart', 5, 0, -96);
+    audio.playChristmasChime();
+  } else {
+    setMode('idle', 38, null);
+  }
+
+  if (guideResumeStep >= 0) {
+    const nextStep = guideResumeStep;
+    guideResumeStep = -1;
+    setTimeout(() => renderGuideStep(nextStep), completed ? 1100 : 120);
+  }
+}
+
+function pullWeedById(weedId) {
+  const target = state.weeds.find((w) => w.id === weedId && !w.pulled);
+  if (!target) return;
+
+  markActivePlay();
+  target.pulled = true;
+  state.facing = target.x >= 0 ? 1 : -1;
+  triggerSquish(0.95);
+  renderer.spawnBurst('leaf', 5, target.x, target.y - 12);
+  renderer.spawnBurst('sparkle', 3, target.x, target.y - 18);
+  audio.playMunch();
+
+  const pulledCount = state.weeds.filter((w) => w.pulled).length;
+  weedProgressEl.textContent = `🌿 点小草拔掉它 (${pulledCount}/5)`;
+  setMode('happy', 1.2, null);
+
+  if (pulledCount >= state.weeds.length) {
+    setTimeout(() => stopWeedingGame(true), 280);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ACTIVE-PLAY INTERACTIONS
 // ─────────────────────────────────────────────────────────────────────────────
 const PET_LINES_L1 = ['嗯~♪', '嘿嘿♪', '贴贴♪', '好舒服~'];
 const PET_LINES_L2 = ['最喜欢你了♪', '好开心呀♪', '嗯嗯~♪'];
@@ -243,7 +664,6 @@ const PET_LINES_L2 = ['最喜欢你了♪', '好开心呀♪', '嗯嗯~♪'];
 let pokeCount = 0;
 let lastPokeMs = 0;
 
-// Back-and-forth head stroking tracker (prevents single pass-by false triggers!)
 let petStrokeAccum = 0;
 let petReversals = 0;
 let lastPetSign = 0;
@@ -252,13 +672,11 @@ let lastPetStrokeMs = 0;
 let petCombo = 0;
 let lastPetRewardMs = 0;
 
-// Deliberate rapid shake tracker (only directly on Chiikawa!)
 let rapidShakeAccum = 0;
 let shakeReversals = 0;
 let lastShakeSign = 0;
 let lastShakeMs = 0;
 
-// Pointer drag & head double-click tracking
 let pointerDown = false;
 let dragStarted = false;
 let downX = 0;
@@ -280,114 +698,9 @@ function isPointOnHead(clientX, clientY) {
   return nx >= 0.24 && nx <= 0.76 && ny >= 0.22 && ny <= 0.54;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// INTERACTIVE 4-STEP MICRO-ONBOARDING (First launch + replayable from menu)
-// ─────────────────────────────────────────────────────────────────────────────
-const ONBOARDING_KEY = 'chiikawa-onboarding-v1';
-let guideStep = -1; // -1 inactive | 0 head pet | 1 belly poke | 2 drag | 3 dock overview
-let guideLocked = false; // prevents double-advancing during brief success feedback
-let guideAdvanceTimer = null;
-
-function isGuideActive() {
-  return guideStep >= 0;
-}
-
-function updateGuideDots() {
-  const dots = guideDots.querySelectorAll('.g-dot');
-  dots.forEach((dot, idx) => {
-    dot.classList.toggle('is-active', idx === guideStep);
-    dot.classList.toggle('is-done', idx < guideStep);
-  });
-}
-
-function renderGuideStep(step) {
-  guideStep = step;
-  guideLocked = false;
-  clearTimeout(guideAdvanceTimer);
-
-  stageEl.classList.add('has-guide');
-  stageEl.classList.toggle('guide-highlight-dock', step === 3);
-  guideCard.classList.remove('hidden');
-  btnGuideSkip.style.display = step === 3 ? 'none' : 'inline-block';
-  btnGuideDone.classList.toggle('hidden', step !== 3);
-  updateGuideDots();
-
-  if (step === 0) {
-    state.guideTarget = 'head';
-    guideTitle.textContent = '① 摸摸吉伊的头';
-    guideSub.textContent = '轻点或在头顶轻抚试试♪';
-  } else if (step === 1) {
-    state.guideTarget = 'belly';
-    pokeCount = 0;
-    guideTitle.textContent = '② 戳戳小肚子';
-    guideSub.textContent = '连点小肚子 3 下试试 (0/3)';
-  } else if (step === 2) {
-    state.guideTarget = null;
-    guideTitle.textContent = '③ 按住拖一下';
-    guideSub.textContent = '拖到任意处，近底边自动贴边♪';
-  } else if (step === 3) {
-    state.guideTarget = null;
-    guideTitle.textContent = '④ 更多玩法在这里';
-    guideSub.textContent = '双击头顶看彩蛋 · 右键/底部栏更多玩法';
-  }
-
-  updateOverlayLock();
-}
-
-function startOnboarding() {
-  if (state.powerSave) setPowerSave(false);
-  treatMenu.classList.add('hidden');
-  fortuneCard.classList.add('hidden');
-  setMode('idle', 999, null);
-  renderGuideStep(0);
-}
-
-function finishOnboarding(celebrate = true) {
-  clearTimeout(guideAdvanceTimer);
-  guideStep = -1;
-  guideLocked = false;
-  state.guideTarget = null;
-  guideCard.classList.add('hidden');
-  stageEl.classList.remove('has-guide', 'guide-highlight-dock');
-  try {
-    localStorage.setItem(ONBOARDING_KEY, 'done');
-  } catch {
-    // ignore
-  }
-  updateOverlayLock();
-
-  if (celebrate) {
-    markActivePlay();
-    setMode('celebrate', 3.6, '以后请多关照啦♪');
-    renderer.spawnBurst('heart', 5, 0, -100);
-    renderer.spawnBurst('sparkle', 6, 0, -104);
-    audio.playChristmasChime();
-  } else {
-    setMode('idle', 38, null);
-  }
-}
-
-function advanceGuideWithFeedback(doneTitle, doneSub, delayMs = 1100) {
-  if (guideLocked || !isGuideActive()) return;
-  guideLocked = true;
-  state.guideTarget = null;
-  const dots = guideDots.querySelectorAll('.g-dot');
-  if (dots[guideStep]) {
-    dots[guideStep].classList.remove('is-active');
-    dots[guideStep].classList.add('is-done');
-  }
-  guideTitle.textContent = doneTitle;
-  guideSub.textContent = doneSub;
-  const next = guideStep + 1;
-  guideAdvanceTimer = setTimeout(() => {
-    if (isGuideActive()) {
-      renderGuideStep(next);
-    }
-  }, delayMs);
-}
-
 function rewardHeadPet(isStroke = false) {
   markActivePlay();
+  recordDiaryEvent('pets', 1);
   const now = performance.now();
   const wasCrying = state.mode === 'cry';
   pokeCount = 0;
@@ -404,7 +717,7 @@ function rewardHeadPet(isStroke = false) {
     setMode('pet', 4.0, null);
     renderer.spawnBurst('heart', 4, 0, -98);
     audio.playHappyChirp();
-    advanceGuideWithFeedback('✓ 摸头成功！吉伊好开心♪', '接下来试试逗逗它的小肚子吧…', 1100);
+    advanceGuideWithFeedback('✓ 好舒服♪ 双击头顶还有彩蛋', '接下来试试逗逗它的小肚子…', 1200);
     return;
   }
 
@@ -416,7 +729,6 @@ function rewardHeadPet(isStroke = false) {
     return;
   }
 
-  // Progressive affection: keep petting -> ecstatic bounce & double hearts/sparkles!
   if (petCombo >= 2 && (isStroke || petCombo >= 3)) {
     state.petLevel = 2;
     const line = PET_LINES_L2[Math.floor(Math.random() * PET_LINES_L2.length)];
@@ -450,6 +762,7 @@ function triggerDoubleClickSurprise() {
     },
     () => {
       state.treat = 'cake';
+      state.eatQuiet = false;
       setMode('eat', 5.2, '偷偷吃一口草莓蛋糕♪');
       renderer.spawnBurst('heart', 4, 0, -96);
       audio.playMunch();
@@ -472,6 +785,24 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
   if (e.button !== 0) return;
+
+  // Clicking on the pet/canvas dismisses any open dock popover cleanly
+  if (hasDockPopover()) {
+    closeAllCards();
+    return;
+  }
+
+  // Weeding mini-game: pulling a grass tuft takes priority on single tap!
+  if (state.weeds.length > 0) {
+    const weedId = renderer.hitTestWeed(e.clientX, e.clientY, state.weeds);
+    if (weedId !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      pullWeedById(weedId);
+      return;
+    }
+  }
+
   if (!isPointOnChiikawa(e.clientX, e.clientY)) return;
 
   pointerDown = true;
@@ -481,7 +812,6 @@ canvasEl.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
-  // 1. Silent, unobtrusive drag repositioning (NO crying, NO "放我下来" bubble!)
   if (pointerDown && !dragStarted) {
     const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
     if (dist > 6) {
@@ -505,11 +835,11 @@ window.addEventListener('pointermove', (e) => {
   lastPetX = e.clientX;
   const now = performance.now();
 
-  // 2. Genuine Back-and-Forth Head Petting (requires >= 2 direction reversals on head!)
   if (
     !pointerDown &&
     !state.isDragging &&
     !state.powerSave &&
+    state.weeds.length === 0 &&
     isPointOnHead(e.clientX, e.clientY) &&
     Math.abs(dx) > 1.8 &&
     Math.abs(dx) < 26
@@ -538,10 +868,16 @@ window.addEventListener('pointermove', (e) => {
     lastPetSign = 0;
   }
 
-  // 3. Deliberate Rapid Shake RIGHT ON Chiikawa -> Brave Pink Sasumata!
   const onBody = isPointOnChiikawa(e.clientX, e.clientY);
   const shakeSign = dx > 7 ? 1 : dx < -7 ? -1 : 0;
-  if (onBody && shakeSign !== 0 && !pointerDown && !state.isDragging && !state.powerSave) {
+  if (
+    onBody &&
+    shakeSign !== 0 &&
+    !pointerDown &&
+    !state.isDragging &&
+    !state.powerSave &&
+    state.weeds.length === 0
+  ) {
     if (lastShakeSign !== 0 && shakeSign !== lastShakeSign) {
       shakeReversals += 1;
       rapidShakeAccum += Math.abs(dx);
@@ -583,9 +919,8 @@ window.addEventListener('pointerup', (e) => {
 
   const now = performance.now();
 
-  // Head clicks: single click = affectionate pat; quick double-click = random surprise show!
   if (isPointOnHead(e.clientX, e.clientY)) {
-    if (now - lastHeadClickMs < 320) {
+    if (now - lastHeadClickMs < 320 && !isGuideActive()) {
       lastHeadClickMs = 0;
       triggerDoubleClickSurprise();
     } else {
@@ -595,7 +930,6 @@ window.addEventListener('pointerup', (e) => {
     return;
   }
 
-  // Belly pokes: full comedic escalation chain (1 curious -> 2 ticklish -> 3 cry -> 4-5 brave counterattack!)
   if (now - lastPokeMs < 3200) {
     pokeCount += 1;
   } else {
@@ -611,22 +945,22 @@ window.addEventListener('pointerup', (e) => {
     audio.playCryWhimper();
     if (guideStep === 1 && !guideLocked) {
       advanceGuideWithFeedback(
-        '✓ 逗哭啦！摸摸头就能哄好',
-        '小提示：哭的时候再戳第 4 下会掏讨伐棒反击哦',
-        1650
+        '✓ 哇呜…摸摸头就能哄好我！',
+        '接下来认识全新的底部快捷面板…',
+        1450
       );
     }
   } else if (pokeCount === 2) {
     setMode('idle', 3.0, isGuideActive() ? null : '咿…痒痒的！');
     audio.playLiftSqueak();
     if (guideStep === 1 && !guideLocked) {
-      guideSub.textContent = '连点小肚子 3 下试试 (2/3) 咿…痒痒的！';
+      guideSub.textContent = '连点小肚子 3 下看看反应 (2/3) 咿…痒痒的！';
     }
   } else {
     setMode('idle', 3.2, isGuideActive() ? null : '嗯？');
     audio.playHappyChirp();
     if (guideStep === 1 && !guideLocked) {
-      guideSub.textContent = '连点小肚子 3 下试试 (1/3) 嗯？';
+      guideSub.textContent = '连点小肚子 3 下看看反应 (1/3) 嗯？';
     }
   }
 });
@@ -638,7 +972,6 @@ window.addEventListener('contextmenu', (e) => {
   }
 });
 
-// Quiet, natural drop landing — ZERO speech bubbles, preserves previous calm activity!
 function handlePetDropped() {
   state.isDragging = false;
   dragStarted = false;
@@ -646,16 +979,17 @@ function handlePetDropped() {
   canvasEl.classList.remove('is-lifted');
   triggerSquish(0.42);
 
-  if (guideStep === 2 && !guideLocked) {
+  if (guideStep === 4 && !guideLocked) {
     setMode('idle', 999, null);
-    advanceGuideWithFeedback('✓ 挪位置超顺滑！', '最后认识一下底部小功能栏…', 950);
+    guideTitle.textContent = '✓ 贴边超顺滑！以后请多关照';
+    guideSub.textContent = '点右上角「开始陪伴 ♪」即可开始啦';
     return;
   }
 
   if (state.powerSave) {
     setMode('sleep', 99999, null);
   } else if (focusRemainingSec > 0) {
-    setMode('pomodoro', 60, null);
+    setMode(focusPaused ? 'idle' : 'pomodoro', 60, null);
   } else {
     const resumeMode = modeBeforeDrag || 'idle';
     setMode(resumeMode, Math.max(25, state.modeTimer), null);
@@ -673,48 +1007,126 @@ desktop.onEdgeTurn((dir) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HOVER DOCK (250ms anti-flash delay!), OVERLAYS, FEEDS, DAILY FORTUNE & POMODORO
+// OVERLAYS, DIARY, OFF-WORK REMINDER, WATER REMINDER & UPGRADED POMODORO
 // ─────────────────────────────────────────────────────────────────────────────
-function hasOpenOverlay() {
+function closeAllCards() {
+  playMenu.classList.add('hidden');
+  treatMenu.classList.add('hidden');
+  toolsMenu.classList.add('hidden');
+  prefsMenu.classList.add('hidden');
+  fortuneCard.classList.add('hidden');
+  diaryCard.classList.add('hidden');
+  offworkCard.classList.add('hidden');
+  setVirtualHovered(null);
+  syncDockStateUI();
+  updateOverlayLock();
+}
+
+function hasDockPopover() {
   return (
-    isGuideActive() ||
+    !playMenu.classList.contains('hidden') ||
     !treatMenu.classList.contains('hidden') ||
-    !fortuneCard.classList.contains('hidden')
+    !toolsMenu.classList.contains('hidden') ||
+    !prefsMenu.classList.contains('hidden')
   );
 }
 
+function hasBlockingCard() {
+  return (
+    !fortuneCard.classList.contains('hidden') ||
+    !diaryCard.classList.contains('hidden') ||
+    !offworkCard.classList.contains('hidden')
+  );
+}
+
+function hasOpenOverlay() {
+  return isGuideActive() || state.weeds.length > 0 || hasDockPopover() || hasBlockingCard();
+}
+
 function updateOverlayLock() {
-  const fortuneOpen = !fortuneCard.classList.contains('hidden');
-  const open = isGuideActive() || !treatMenu.classList.contains('hidden') || fortuneOpen;
-  stageEl.classList.toggle('has-fortune', fortuneOpen);
+  const cardOpen = hasBlockingCard();
+  const open = hasOpenOverlay();
+  stageEl.classList.toggle('has-card', cardOpen);
+  if (isGuideActive()) {
+    guideCard.classList.toggle('hidden', cardOpen);
+  }
   desktop.setOverlayOpen(open);
-  if (open && !isGuideActive()) {
+  if (open && !isGuideActive() && state.weeds.length === 0) {
     stageEl.classList.add('show-dock');
   }
 }
+
+let lastVirtualCursor = null;
+let virtualHoveredBtn = null;
+
+function setVirtualHovered(el) {
+  if (virtualHoveredBtn === el) return;
+  if (virtualHoveredBtn) {
+    virtualHoveredBtn.classList.remove('is-hovered');
+  }
+  virtualHoveredBtn = el || null;
+  if (virtualHoveredBtn) {
+    virtualHoveredBtn.classList.add('is-hovered');
+  }
+}
+
+function refreshVirtualHover() {
+  if (!lastVirtualCursor) {
+    setVirtualHovered(null);
+    return;
+  }
+  const [nx, ny] = lastVirtualCursor;
+  const cx = nx * window.innerWidth;
+  const cy = ny * window.innerHeight;
+  const hit = document.elementFromPoint(cx, cy);
+  const btn = hit ? hit.closest('button') : null;
+  setVirtualHovered(btn);
+}
+
+desktop.onCursorMove((nx, ny) => {
+  if (nx === null || ny === null) {
+    lastVirtualCursor = null;
+    setVirtualHovered(null);
+    return;
+  }
+  lastVirtualCursor = [nx, ny];
+  refreshVirtualHover();
+});
+
+window.addEventListener('pointerleave', () => {
+  lastVirtualCursor = null;
+  setVirtualHovered(null);
+});
 
 let showDockTimer = null;
 let hideDockTimer = null;
 desktop.onHoverChange((hovering) => {
   clearTimeout(showDockTimer);
   clearTimeout(hideDockTimer);
-  if (isGuideActive()) {
-    // Keep dock hidden during Steps 1-3; Step 4 reveals it with a soft highlight ring!
+  if (state.weeds.length > 0 || (isGuideActive() && guideStep < 2)) {
     stageEl.classList.remove('show-dock');
     return;
   }
-  const hasPopover =
-    !treatMenu.classList.contains('hidden') || !fortuneCard.classList.contains('hidden');
+  if (isGuideActive() && guideStep >= 2) {
+    stageEl.classList.add('show-dock');
+    refreshVirtualHover();
+    return;
+  }
+  const hasPopover = hasDockPopover() || hasBlockingCard();
   if (hovering || hasPopover) {
     if (hasPopover) {
       stageEl.classList.add('show-dock');
+      refreshVirtualHover();
     } else {
-      // Wait 250ms before fading dock in so quick cursor pass-bys never flash UI!
       showDockTimer = setTimeout(() => {
         stageEl.classList.add('show-dock');
+        refreshVirtualHover();
+        setTimeout(refreshVirtualHover, 210);
       }, 250);
     }
   } else {
+    lastVirtualCursor = null;
+    setVirtualHovered(null);
     hideDockTimer = setTimeout(() => {
       if (!hasOpenOverlay()) {
         stageEl.classList.remove('show-dock');
@@ -723,8 +1135,44 @@ desktop.onHoverChange((hovering) => {
   }
 });
 
+function toggleDockPopover(popoverEl) {
+  markActivePlay();
+  const willOpen = popoverEl.classList.contains('hidden');
+  closeAllCards();
+  if (willOpen) {
+    popoverEl.classList.remove('hidden');
+    syncDockStateUI();
+    updateOverlayLock();
+    refreshVirtualHover();
+  }
+}
+
+function triggerPose(poseKey) {
+  markActivePlay();
+  closeAllCards();
+  const p = String(poseKey || 'idle');
+  if (state.powerSave && p !== 'sleep') setPowerSave(false);
+  if (p === 'happy') {
+    setMode('happy', 5.0, '好开心呀♪');
+    renderer.spawnBurst('heart', 4, 0, -98);
+    audio.playHappyChirp();
+  } else if (p === 'pochette') {
+    setMode('pochette', 45, '背上最喜欢的小熊包♪');
+    renderer.spawnBurst('sparkle', 4, 0, -94);
+    audio.playHappyChirp();
+  } else if (p === 'study') {
+    setMode('study', 55, '嗯…认真复习除草检定5级！');
+  } else if (p === 'sleep') {
+    setMode('sleep', 75, '呼…打个小盹 zZz');
+  } else if (p === 'cry') {
+    setMode('cry', 5.0, '哇…哇哇…好委屈…');
+    audio.playCryWhimper();
+  }
+}
+
 function triggerBravePose(line = '呀——!! 粉色讨伐棒出击!') {
   markActivePlay();
+  closeAllCards();
   setMode('brave', 4.2, line);
   renderer.spawnBurst('sparkle', 5, state.facing * 24, -64);
   audio.playBraveSqueak();
@@ -732,6 +1180,7 @@ function triggerBravePose(line = '呀——!! 粉色讨伐棒出击!') {
 
 function feedTreat(treatKey) {
   markActivePlay();
+  recordDiaryEvent('treats', 1);
   const labels = {
     cake: '草莓奶油蛋糕♪ 嚼嚼…',
     gingerbread: '脆脆姜饼人♪ 嗯！',
@@ -739,16 +1188,18 @@ function feedTreat(treatKey) {
     ramen: '吸溜吸溜…郎拉面太香了！',
   };
   state.treat = treatKey;
-  treatMenu.classList.add('hidden');
-  updateOverlayLock();
-  setMode('eat', 5.8, labels[treatKey] || '嚼嚼…好吃♪');
+  state.eatQuiet = false;
+  closeAllCards();
+  setMode('eat', 6.2, labels[treatKey] || '嚼嚼…好吃♪');
   renderer.spawnBurst('heart', 4, 0, -96);
   audio.playMunch();
 }
 
 function openDailyFortune(forceRedraw = false) {
   markActivePlay();
-  treatMenu.classList.add('hidden');
+  recordDiaryEvent('fortunes', 1);
+  closeAllCards();
+
   const f = getOrDrawDailyFortune(forceRedraw);
   fortuneRank.textContent = f.rank;
   fortuneStamp.textContent = f.stamp;
@@ -763,11 +1214,112 @@ function openDailyFortune(forceRedraw = false) {
   audio.playChristmasChime();
 }
 
+function openDiaryCard() {
+  markActivePlay();
+  closeAllCards();
+  const s = getDiarySummary();
+  diaryTopTitle.textContent = s.topTitle;
+  dsDays.textContent = `${s.days}天`;
+  dsPets.textContent = String(s.pets);
+  dsTreats.textContent = String(s.treats);
+  dsWork.textContent = `${s.focusSessions}/${s.weedsPulled}`;
+
+  const ow = getOffworkStatus(state.offworkTime);
+  if (ow) {
+    diaryOffwork.textContent = `🌇 ${ow.text}`;
+    diaryOffwork.classList.remove('hidden');
+  } else {
+    diaryOffwork.classList.add('hidden');
+  }
+
+  diaryBadges.innerHTML = s.badges
+    .map((b) => `<span class="d-badge${b.unlocked ? '' : ' is-locked'}">${b.label}</span>`)
+    .join('');
+
+  diaryCard.classList.remove('hidden');
+  syncDockStateUI();
+  updateOverlayLock();
+}
+
+function openOffworkCard() {
+  markActivePlay();
+  closeAllCards();
+  offworkInput.value = state.offworkTime || '18:00';
+  refreshOffworkCardStatus();
+  offworkCard.classList.remove('hidden');
+  updateOverlayLock();
+}
+
+function refreshOffworkCardStatus() {
+  if (state.offworkTime) {
+    const st = getOffworkStatus(state.offworkTime);
+    offworkStatus.textContent = st ? `已开启 (${state.offworkTime}) · ${st.text}` : `已设 ${state.offworkTime}`;
+    btnOffworkClear.classList.remove('hidden');
+  } else {
+    offworkStatus.textContent = '未开启（默认静默）';
+    btnOffworkClear.classList.add('hidden');
+  }
+}
+
+let offworkNotifiedDate = '';
+function saveOffworkTime(timeStr) {
+  state.offworkTime = timeStr || null;
+  offworkNotifiedDate = '';
+  savePrefs({ offworkTime: state.offworkTime });
+  desktop.syncState({ offwork_time: state.offworkTime });
+  refreshOffworkCardStatus();
+  closeAllCards();
+  if (state.offworkTime) {
+    const st = getOffworkStatus(state.offworkTime);
+    say(st ? `🌇 ${st.text}` : `已设下班提醒 ${state.offworkTime}`, 2400);
+  } else {
+    say('已关闭下班提醒', 1500);
+  }
+}
+
+function setWaterReminder(enabled) {
+  state.waterReminder = Boolean(enabled);
+  savePrefs({ waterReminder: state.waterReminder });
+  desktop.syncState({ water_reminder: state.waterReminder });
+  lastWaterRemindMs = Date.now();
+  syncDockStateUI();
+  say(state.waterReminder ? '💧 已开启45分钟喝水护眼提醒' : '已关闭喝水提醒', 1800);
+}
+
+// Gentle low-CPU reminder ticker (checks once every 30s — 0% CPU!)
+let lastWaterRemindMs = Date.now();
+setInterval(() => {
+  if (state.powerSave || isGuideActive() || state.weeds.length > 0) return;
+  const nowMs = Date.now();
+
+  // 1. Optional Hydration / Eye-Rest Reminder (every 45 min when enabled)
+  if (state.waterReminder && nowMs - lastWaterRemindMs >= 45 * 60 * 1000) {
+    lastWaterRemindMs = nowMs;
+    state.treat = 'milk';
+    state.eatQuiet = false;
+    setMode('eat', 6.0, '💧 喝口水、远眺休息 20 秒吧♪');
+    audio.playHappyChirp();
+  }
+
+  // 2. Optional Off-Work Countdown Trigger
+  if (state.offworkTime) {
+    const today = new Date().toISOString().slice(0, 10);
+    const st = getOffworkStatus(state.offworkTime);
+    if (st?.justReached && offworkNotifiedDate !== today) {
+      offworkNotifiedDate = today;
+      setMode('celebrate', 6.5, '🎉 到点下班啦！今天辛苦啦♪');
+      renderer.spawnBurst('sparkle', 8, 0, -104);
+      renderer.spawnBurst('heart', 6, 0, -96);
+      audio.playChristmasChime();
+    }
+  }
+}, 30000);
+
 function toggleRoam(forcedValue) {
   markActivePlay();
   state.roamEnabled = typeof forcedValue === 'boolean' ? forcedValue : !state.roamEnabled;
   savePrefs({ roamEnabled: state.roamEnabled });
-  syncRoamButtonUI();
+  syncDockStateUI();
 
   if (state.roamEnabled && !state.powerSave) {
     state.facing = Math.random() > 0.5 ? 1 : -1;
@@ -784,7 +1336,7 @@ function toggleSound(forcedValue) {
   audio.setEnabled(next);
   savePrefs({ soundEnabled: next });
   if (next) audio.playHappyChirp();
-  syncSoundButtonUI(next);
+  syncDockStateUI();
   say(next ? '声音打开啦♪' : '已静音', 1400);
   desktop.syncState({ sound_enabled: next });
 }
@@ -792,7 +1344,7 @@ function toggleSound(forcedValue) {
 function setPowerSave(enabled) {
   state.powerSave = Boolean(enabled);
   savePrefs({ powerSave: state.powerSave });
-  syncRoamButtonUI();
+  syncDockStateUI();
   if (state.powerSave) {
     setMode('sleep', 99999, '省电休眠…zZz');
   } else {
@@ -803,24 +1355,27 @@ function setPowerSave(enabled) {
   desktop.syncState({ power_save: state.powerSave });
 }
 
-function startFocusPomodoro() {
+// Upgraded Focus Pomodoro (15 / 25 / 45 min + Pause / Resume!)
+function startFocusPomodoro(minutes = 25) {
   markActivePlay();
-  if (focusRemainingSec > 0) {
-    stopFocusPomodoro(false);
-    return;
-  }
+  closeAllCards();
   if (state.powerSave) setPowerSave(false);
-  focusRemainingSec = 25 * 60;
+
+  const mins = [15, 25, 45].includes(Number(minutes)) ? Number(minutes) : 25;
+  focusRemainingSec = mins * 60;
+  focusPaused = false;
+  focusDot.classList.remove('is-paused');
   focusPill.classList.remove('hidden');
   stageEl.classList.add('is-focusing');
-  btnFocus.classList.add('is-active');
+  syncDockStateUI();
   desktop.syncState({ focus_active: true });
   updateFocusText();
-  setMode('pomodoro', 9999, '一起打工加油！嗯！');
+  setMode('pomodoro', 9999, `一起打工 ${mins} 分钟！嗯！`);
   audio.playHappyChirp();
 
   clearInterval(focusInterval);
   focusInterval = setInterval(() => {
+    if (focusPaused) return;
     focusRemainingSec -= 1;
     updateFocusText();
     if (focusRemainingSec <= 0) {
@@ -829,16 +1384,28 @@ function startFocusPomodoro() {
   }, 1000);
 }
 
+function toggleFocusPause() {
+  if (focusRemainingSec <= 0) return;
+  focusPaused = !focusPaused;
+  focusDot.classList.toggle('is-paused', focusPaused);
+  updateFocusText();
+  syncDockStateUI();
+  setMode(focusPaused ? 'idle' : 'pomodoro', 9999, focusPaused ? '⏸ 暂停歇一会儿♪' : '▶ 继续一起打工！');
+}
+
 function stopFocusPomodoro(completed) {
   clearInterval(focusInterval);
   focusInterval = null;
   focusRemainingSec = 0;
+  focusPaused = false;
+  focusDot.classList.remove('is-paused');
   focusPill.classList.add('hidden');
   stageEl.classList.remove('is-focusing');
-  btnFocus.classList.remove('is-active');
+  syncDockStateUI();
   desktop.syncState({ focus_active: false });
   if (completed) {
     markActivePlay();
+    recordDiaryEvent('focusSessions', 1);
     setMode('celebrate', 5.2, '打工完成！辛苦啦♪');
     renderer.spawnBurst('sparkle', 8, 0, -104);
     renderer.spawnBurst('heart', 5, 0, -96);
@@ -851,89 +1418,150 @@ function stopFocusPomodoro(completed) {
 function updateFocusText() {
   const m = Math.floor(focusRemainingSec / 60);
   const s = focusRemainingSec % 60;
-  focusTimeEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const prefix = focusPaused ? '⏸ ' : '';
+  focusTimeEl.textContent = `${prefix}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-// Dock & Popover Listeners
-btnBrave.addEventListener('click', () => triggerBravePose());
-btnTreat.addEventListener('click', () => {
-  markActivePlay();
-  fortuneCard.classList.add('hidden');
-  treatMenu.classList.toggle('hidden');
-  updateOverlayLock();
+// Helper for instant single-tap close buttons (works even when transparent window is unfocused)
+function bindFastTap(el, fn) {
+  let handled = false;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handled = true;
+    fn(e);
+    setTimeout(() => {
+      handled = false;
+    }, 120);
+  });
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!handled) fn(e);
+  });
+}
+
+// 5-Button Grouped Dock & Popover Listeners
+btnDockPlay.addEventListener('click', () => {
+  toggleDockPopover(playMenu);
+  if (guideStep === 2 && !playMenu.classList.contains('hidden')) {
+    enterGuideSlimRibbon('✓ 拔草/抽签都在这');
+  }
 });
-treatMenu.querySelectorAll('.treat-item').forEach((btn) => {
+btnDockTreat.addEventListener('click', () => toggleDockPopover(treatMenu));
+btnDockTools.addEventListener('click', () => {
+  toggleDockPopover(toolsMenu);
+  if (guideStep === 3 && !toolsMenu.classList.contains('hidden')) {
+    enterGuideSlimRibbon('✓ 提醒默认关，随时可开');
+  }
+});
+btnDockDiary.addEventListener('click', () => {
+  if (!diaryCard.classList.contains('hidden')) {
+    closeAllCards();
+  } else {
+    openDiaryCard();
+  }
+});
+btnDockPrefs.addEventListener('click', () => toggleDockPopover(prefsMenu));
+
+// 🎮 Play Popover items
+playMenu.querySelectorAll('[data-play]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const act = btn.dataset.play;
+    if (act === 'weed') startWeedingGame();
+    else if (act === 'brave') triggerBravePose();
+    else if (act === 'fortune') openDailyFortune(false);
+    else if (act === 'pochette') triggerPose('pochette');
+  });
+});
+playMenu.querySelectorAll('[data-pose]').forEach((btn) => {
+  btn.addEventListener('click', () => triggerPose(btn.dataset.pose));
+});
+
+// 🍰 Treat Popover items
+treatMenu.querySelectorAll('[data-treat]').forEach((btn) => {
   btn.addEventListener('click', () => feedTreat(btn.dataset.treat));
 });
-btnFortune.addEventListener('click', () => openDailyFortune(false));
-btnFortuneRedraw.addEventListener('click', () => openDailyFortune(true));
-const closeFortune = (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  fortuneCard.classList.add('hidden');
-  updateOverlayLock();
-};
-btnFortuneClose.addEventListener('pointerdown', closeFortune);
-btnFortuneClose.addEventListener('click', closeFortune);
-btnRoam.addEventListener('click', () => toggleRoam());
-btnFocus.addEventListener('click', startFocusPomodoro);
-const closeFocus = (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  if (focusRemainingSec > 0) {
-    stopFocusPomodoro(false);
-  }
-};
-btnFocusStop.addEventListener('pointerdown', closeFocus);
-btnFocusStop.addEventListener('click', closeFocus);
-btnSound.addEventListener('click', () => toggleSound());
 
-// Onboarding buttons (pointerdown + click for instant single-tap response!)
-const handleGuideSkip = (e) => {
-  e.preventDefault();
-  e.stopPropagation();
+// ⏱ Tools Popover (Focus 15/25/45 + Water Reminder + Off-Work Countdown)
+toolsFocusIdle.querySelectorAll('.focus-opt').forEach((btn) => {
+  btn.addEventListener('click', () => startFocusPomodoro(Number(btn.dataset.min) || 25));
+});
+btnToolsPause.addEventListener('click', () => {
+  toggleFocusPause();
+  closeAllCards();
+});
+btnToolsStop.addEventListener('click', () => {
+  if (focusRemainingSec > 0) stopFocusPomodoro(false);
+  closeAllCards();
+});
+btnToolsWater.addEventListener('click', () => {
+  markActivePlay();
+  setWaterReminder(!state.waterReminder);
+});
+btnToolsOffwork.addEventListener('click', () => openOffworkCard());
+
+// ⚙️ Prefs Popover (Roam / Sound / Power-Save / Guide)
+btnPrefRoam.addEventListener('click', () => toggleRoam());
+btnPrefSound.addEventListener('click', () => toggleSound());
+btnPrefPower.addEventListener('click', () => setPowerSave(!state.powerSave));
+btnPrefGuide.addEventListener('click', () => startOnboarding());
+
+btnFortuneRedraw.addEventListener('click', () => openDailyFortune(true));
+bindFastTap(btnFortuneClose, () => closeAllCards());
+bindFastTap(btnDiaryClose, () => closeAllCards());
+bindFastTap(btnOffworkClose, () => closeAllCards());
+
+offworkCard.querySelectorAll('.ow-preset').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    offworkInput.value = btn.dataset.time;
+    saveOffworkTime(btn.dataset.time);
+  });
+});
+btnOffworkSave.addEventListener('click', () => saveOffworkTime(offworkInput.value || '18:00'));
+btnOffworkClear.addEventListener('click', () => saveOffworkTime(null));
+
+bindFastTap(btnFocusToggle, () => toggleFocusPause());
+bindFastTap(btnFocusStop, () => {
+  if (focusRemainingSec > 0) stopFocusPomodoro(false);
+});
+bindFastTap(btnWeedStop, () => stopWeedingGame(false));
+
+bindFastTap(btnGuideSkip, () => {
   if (isGuideActive()) finishOnboarding(false);
-};
-const handleGuideDone = (e) => {
-  e.preventDefault();
-  e.stopPropagation();
+});
+bindFastTap(btnGuideNext, () => {
+  if (isGuideActive() && guideStep < 4) {
+    renderGuideStep(guideStep + 1);
+  }
+});
+bindFastTap(btnGuideDone, () => {
   if (isGuideActive()) finishOnboarding(true);
-};
-btnGuideSkip.addEventListener('pointerdown', handleGuideSkip);
-btnGuideSkip.addEventListener('click', handleGuideSkip);
-btnGuideDone.addEventListener('pointerdown', handleGuideDone);
-btnGuideDone.addEventListener('click', handleGuideDone);
+});
 
 // System Tray & Right-Click Menu Commands
 desktop.onCommand((cmd, payload) => {
   switch (cmd) {
-    case 'pose': {
-      markActivePlay();
-      const p = String(payload || 'idle');
-      if (state.powerSave && p !== 'sleep') setPowerSave(false);
-      if (p === 'happy') {
-        setMode('happy', 5.0, '好开心呀♪');
-        renderer.spawnBurst('heart', 4, 0, -98);
-        audio.playHappyChirp();
-      } else if (p === 'pochette') {
-        setMode('pochette', 45, '背上最喜欢的小熊包♪');
-        renderer.spawnBurst('sparkle', 4, 0, -94);
-        audio.playHappyChirp();
-      } else if (p === 'study') {
-        setMode('study', 55, '嗯…认真复习除草检定5级！');
-      } else if (p === 'sleep') {
-        setMode('sleep', 75, '呼…打个小盹 zZz');
-      } else if (p === 'cry') {
-        setMode('cry', 5.0, '哇…哇哇…好委屈…');
-        audio.playCryWhimper();
-      }
+    case 'pose':
+      triggerPose(payload);
       break;
-    }
     case 'feed':
       feedTreat(String(payload || 'cake'));
       break;
+    case 'weed-game':
+      startWeedingGame();
+      break;
     case 'fortune':
       openDailyFortune(false);
+      break;
+    case 'diary':
+      openDiaryCard();
+      break;
+    case 'offwork-setup':
+      openOffworkCard();
+      break;
+    case 'water-reminder':
+      setWaterReminder(Boolean(payload));
       break;
     case 'brave':
       triggerBravePose();
@@ -948,16 +1576,19 @@ desktop.onCommand((cmd, payload) => {
       setPowerSave(Boolean(payload));
       break;
     case 'focus':
-      startFocusPomodoro();
+      startFocusPomodoro(Number(payload) || 25);
       break;
     case 'guide':
       startOnboarding();
       break;
+    case 'ping-wake':
+      triggerSquish(0.7);
+      say('我在这里哦♪', 1400);
+      break;
     case 'lock-changed':
       if (payload) {
         stageEl.classList.remove('show-dock');
-        treatMenu.classList.add('hidden');
-        fortuneCard.classList.add('hidden');
+        closeAllCards();
       }
       say(payload ? '穿透锁定中（托盘解锁）' : '解除锁定啦♪', 1800);
       break;
@@ -965,62 +1596,133 @@ desktop.onCommand((cmd, payload) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ULTRA-LOW-CPU ADAPTIVE 2D LOOP (8 FPS POWER-SAVE / 16 FPS CALM / 45 FPS ACTIVE)
+// ULTRA-LOW-CPU HYBRID 2D LOOP (6 FPS SLEEP / 12 FPS CALM / 45 FPS ACTIVE)
+// Stops 60Hz requestAnimationFrame wakeups during calm/sleep for minimal battery!
 // ─────────────────────────────────────────────────────────────────────────────
-window.addEventListener('resize', () => renderer.resize());
+window.addEventListener('resize', () => {
+  renderer.resize();
+  wakeRenderLoop();
+});
 
-const POWER_SAVE_MS = 1000 / 8;
-const CALM_INTERVAL_MS = 1000 / 16;
+const SLEEP_INTERVAL_MS = 1000 / 6;
+const CALM_INTERVAL_MS = 1000 / 12;
 const ACTIVE_INTERVAL_MS = 1000 / 45;
 let lastFrameMs = performance.now();
+let loopRafId = null;
+let loopTimerId = null;
+let lastNightCheckMs = 0;
+
+function cancelLoopHandles() {
+  if (loopRafId !== null) {
+    cancelAnimationFrame(loopRafId);
+    loopRafId = null;
+  }
+  if (loopTimerId !== null) {
+    clearTimeout(loopTimerId);
+    loopTimerId = null;
+  }
+}
+
+wakeRenderLoop = function wakeNow() {
+  if (loopTimerId !== null) {
+    clearTimeout(loopTimerId);
+    loopTimerId = null;
+  }
+  if (loopRafId === null) {
+    loopRafId = requestAnimationFrame(tick);
+  }
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    lastFrameMs = performance.now();
+    wakeRenderLoop();
+  }
+});
 
 function tick(now) {
-  requestAnimationFrame(tick);
+  loopRafId = null;
+  loopTimerId = null;
 
   if (document.hidden) {
     lastFrameMs = now;
+    loopTimerId = setTimeout(() => tick(performance.now()), 500);
     return;
+  }
+
+  // Refresh late-night flag once per minute (23:00 - 05:59)
+  if (now - lastNightCheckMs > 60000 || lastNightCheckMs === 0) {
+    lastNightCheckMs = now;
+    const h = new Date().getHours();
+    state.isLateNight = h >= 23 || h < 6;
   }
 
   const isActive =
     !state.powerSave &&
     (Boolean(state.guideTarget) ||
+      state.weeds.length > 0 ||
+      renderer.isTransitioning() ||
       state.mode === 'walk' ||
       state.mode === 'cry' ||
       state.mode === 'brave' ||
       state.mode === 'pet' ||
-      state.mode === 'eat' ||
+      (state.mode === 'eat' && !state.eatQuiet) ||
       state.mode === 'celebrate' ||
-      state.squish > 0.02 ||
+      state.squish > 0.015 ||
       renderer.particles.length > 0);
 
-  const minInterval = state.powerSave
-    ? POWER_SAVE_MS
-    : isActive
-      ? ACTIVE_INTERVAL_MS
+  const isLowPowerSleep =
+    state.powerSave || state.mode === 'sleep';
+
+  const minInterval = isActive
+    ? ACTIVE_INTERVAL_MS
+    : isLowPowerSleep
+      ? SLEEP_INTERVAL_MS
       : CALM_INTERVAL_MS;
 
   const elapsedMs = now - lastFrameMs;
-  if (elapsedMs < minInterval) return;
+  if (elapsedMs < minInterval - 1) {
+    if (isActive) {
+      loopRafId = requestAnimationFrame(tick);
+    } else {
+      const waitMs = Math.max(16, Math.round(minInterval - elapsedMs));
+      loopTimerId = setTimeout(() => tick(performance.now()), waitMs);
+    }
+    return;
+  }
 
   lastFrameMs = now;
-  const dt = Math.min(elapsedMs / 1000, 0.14);
+  const dt = Math.min(elapsedMs / 1000, 0.22);
   state.time += dt;
 
-  // Natural zero-jitter eye blinking during calm idle
+  // Natural zero-jitter eye blinking + occasional cute double-blink during calm idle
   if (state.mode === 'idle' && !state.isDragging) {
     state.blinkTimer -= dt;
     if (state.blinkTimer <= 0) {
       if (state.isBlinking) {
         state.isBlinking = false;
-        state.blinkTimer = 3.0 + Math.random() * 3.5;
+        if (state.doubleBlinkPhase === 1) {
+          state.doubleBlinkPhase = 2;
+          state.blinkTimer = 0.12;
+        } else {
+          state.doubleBlinkPhase = 0;
+          state.blinkTimer = 3.2 + Math.random() * 3.8;
+        }
       } else {
         state.isBlinking = true;
-        state.blinkTimer = 0.135;
+        state.blinkTimer = 0.13;
+        if (state.doubleBlinkPhase === 2) {
+          state.doubleBlinkPhase = 3;
+        } else if (Math.random() < 0.25) {
+          state.doubleBlinkPhase = 1;
+        } else {
+          state.doubleBlinkPhase = 0;
+        }
       }
     }
   } else {
     state.isBlinking = false;
+    state.doubleBlinkPhase = 0;
   }
 
   // Elastic squish decay
@@ -1031,8 +1733,14 @@ function tick(now) {
     state.squish = 0;
   }
 
-  // Slow, unobtrusive autonomous transitions (paused while onboarding is open!)
-  if (!isGuideActive() && !state.isDragging && state.mode !== 'pomodoro' && !state.powerSave) {
+  // Slow, unobtrusive circadian transitions
+  if (
+    !isGuideActive() &&
+    state.weeds.length === 0 &&
+    !state.isDragging &&
+    state.mode !== 'pomodoro' &&
+    !state.powerSave
+  ) {
     state.modeTimer -= dt;
     if (state.modeTimer <= 0) {
       pickNextQuietMode();
@@ -1041,9 +1749,20 @@ function tick(now) {
 
   renderer.updateParticles(dt, state);
   renderer.render(state);
+
+  // Schedule next frame: use rAF only when actively animating, low-power timer when calm/sleeping!
+  const stayActive =
+    !state.powerSave &&
+    (isActive || renderer.isTransitioning() || state.isBlinking || state.doubleBlinkPhase > 0);
+  if (stayActive) {
+    loopRafId = requestAnimationFrame(tick);
+  } else {
+    const nextDelay = isLowPowerSleep ? SLEEP_INTERVAL_MS : CALM_INTERVAL_MS;
+    loopTimerId = setTimeout(() => tick(performance.now()), Math.round(nextDelay));
+  }
 }
 
-// Automatically greet brand-new users with the 10-second interactive micro-onboarding once!
+// First-launch interactive onboarding once
 try {
   if (!localStorage.getItem(ONBOARDING_KEY)) {
     setTimeout(() => {
@@ -1054,4 +1773,5 @@ try {
   // ignore
 }
 
-requestAnimationFrame(tick);
+cancelLoopHandles();
+loopRafId = requestAnimationFrame(tick);

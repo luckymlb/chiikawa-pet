@@ -13,7 +13,7 @@
       <!-- Comic Speech Bubble -->
       <div id="speech-bubble" class="speech-bubble hidden" aria-live="polite"></div>
 
-      <!-- Interactive 4-Step Micro-Onboarding Card (Ultra-compact, never covers Chiikawa's face!) -->
+      <!-- Interactive 5-Step Micro-Onboarding Card (v2) -->
       <div id="guide-card" class="guide-card interactive-ui hidden" role="dialog" aria-label="吉伊新手引导">
         <div class="guide-top">
           <div class="guide-dots" id="guide-dots">
@@ -21,15 +21,18 @@
             <span class="g-dot"></span>
             <span class="g-dot"></span>
             <span class="g-dot"></span>
+            <span class="g-dot"></span>
           </div>
+          <span class="guide-slim-text hidden" id="guide-slim-text">✓ 打开啦！</span>
           <button id="btn-guide-skip" class="guide-skip" type="button">跳过</button>
+          <button id="btn-guide-next" class="guide-done-inline hidden" type="button">下一步 →</button>
           <button id="btn-guide-done" class="guide-done-inline hidden" type="button">开始陪伴 ♪</button>
         </div>
         <div class="guide-title" id="guide-title">① 摸摸吉伊的头</div>
         <div class="guide-sub" id="guide-sub">轻点或在头顶轻抚试试♪</div>
       </div>
 
-      <!-- Daily Lucky Fortune Card Popover (Responsive even at 170px mini size!) -->
+      <!-- Daily Lucky Fortune Card Popover -->
       <div id="fortune-card" class="fortune-card interactive-ui hidden" role="dialog" aria-label="吉伊欧皇抽签">
         <div class="fortune-header">
           <span class="fortune-badge" id="fortune-rank">超大吉</span>
@@ -41,34 +44,140 @@
         <button id="btn-fortune-redraw" class="fortune-redraw" type="button">↻ 再抽一支</button>
       </div>
 
-      <!-- Focus Pomodoro Tiny Pill -->
+      <!-- Companion Diary Card (📓 陪伴小本本) -->
+      <div id="diary-card" class="diary-card interactive-ui hidden" role="dialog" aria-label="陪伴小本本">
+        <div class="diary-header">
+          <span class="diary-title-badge" id="diary-top-title">🌱 初次相遇</span>
+          <button id="btn-diary-close" class="fortune-close" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="diary-grid">
+          <div class="diary-stat"><span class="ds-val" id="ds-days">1</span><span class="ds-lbl">陪伴天数</span></div>
+          <div class="diary-stat"><span class="ds-val" id="ds-pets">0</span><span class="ds-lbl">摸头次数</span></div>
+          <div class="diary-stat"><span class="ds-val" id="ds-treats">0</span><span class="ds-lbl">投喂零食</span></div>
+          <div class="diary-stat"><span class="ds-val" id="ds-work">0</span><span class="ds-lbl">打工/拔草</span></div>
+        </div>
+        <div class="diary-offwork hidden" id="diary-offwork"></div>
+        <div class="diary-badges" id="diary-badges"></div>
+      </div>
+
+      <!-- Off-Work Countdown Setup Card (🌇 下班倒计时) -->
+      <div id="offwork-card" class="offwork-card interactive-ui hidden" role="dialog" aria-label="设置下班倒计时">
+        <div class="diary-header">
+          <span class="fortune-badge">🌇 下班提醒</span>
+          <button id="btn-offwork-close" class="fortune-close" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="offwork-presets">
+          <button class="ow-preset" data-time="17:30" type="button">17:30</button>
+          <button class="ow-preset" data-time="18:00" type="button">18:00</button>
+          <button class="ow-preset" data-time="18:30" type="button">18:30</button>
+          <button class="ow-preset" data-time="19:00" type="button">19:00</button>
+        </div>
+        <div class="offwork-custom">
+          <input id="offwork-input" class="offwork-input" type="time" value="18:00" />
+          <button id="btn-offwork-save" class="ow-save" type="button">开启</button>
+        </div>
+        <div class="offwork-status" id="offwork-status">未开启（默认静默）</div>
+        <button id="btn-offwork-clear" class="ow-clear hidden" type="button">关闭下班提醒</button>
+      </div>
+
+      <!-- Weeding Mini-Game Tiny Top Pill -->
+      <div id="weed-pill" class="weed-pill interactive-ui hidden">
+        <span id="weed-progress">🌿 点小草拔掉它 (0/5)</span>
+        <button id="btn-weed-stop" class="focus-stop" type="button" title="结束拔草">×</button>
+      </div>
+
+      <!-- Upgraded Focus Pomodoro Pill (Click time to Pause/Resume!) -->
       <div id="focus-pill" class="focus-pill interactive-ui hidden">
-        <span class="focus-dot"></span>
-        <span id="focus-time">25:00</span>
-        <button id="btn-focus-stop" class="focus-stop" type="button" title="结束一起打工">×</button>
+        <button id="btn-focus-toggle" class="focus-toggle" type="button" title="点击暂停 / 继续">
+          <span class="focus-dot" id="focus-dot"></span>
+          <span id="focus-time">25:00</span>
+        </button>
+        <button id="btn-focus-stop" class="focus-stop" type="button" title="结束专注">×</button>
       </div>
 
-      <!-- Treat Picker Popover -->
-      <div id="treat-menu" class="treat-menu interactive-ui hidden" role="menu">
-        <button class="treat-item" data-treat="cake" type="button" title="喂草莓蛋糕">🍰<span>草莓蛋糕</span></button>
-        <button class="treat-item" data-treat="gingerbread" type="button" title="喂姜饼人">🍪<span>姜饼人</span></button>
-        <button class="treat-item" data-treat="milk" type="button" title="喂热牛奶">🥛<span>热牛奶</span></button>
-        <button class="treat-item" data-treat="ramen" type="button" title="喂郎拉面">🍜<span>郎拉面</span></button>
+      <!-- Play & Poses Popover (🎮 玩耍) -->
+      <div id="play-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="和吉伊玩">
+        <div class="pop-label">🎮 和吉伊玩</div>
+        <div class="pop-grid">
+          <button class="pop-item" data-play="weed" type="button">🌿<span>拔草解压</span></button>
+          <button class="pop-item" data-play="brave" type="button">⚔️<span>讨伐棒</span></button>
+          <button class="pop-item" data-play="fortune" type="button">🎁<span>今日抽签</span></button>
+          <button class="pop-item" data-play="pochette" type="button">🎀<span>小熊包</span></button>
+        </div>
+        <div class="pop-pose-row">
+          <button class="pop-chip" data-pose="happy" type="button">😄 开心</button>
+          <button class="pop-chip" data-pose="study" type="button">📚 复习</button>
+          <button class="pop-chip" data-pose="sleep" type="button">😴 打盹</button>
+        </div>
       </div>
 
-      <!-- Ultra-Compact Pastel Hover Mini-Dock -->
-      <div id="mini-dock" class="mini-dock interactive-ui" role="toolbar" aria-label="吉伊互动菜单">
-        <button id="btn-brave" class="dock-btn" type="button" title="举起粉色讨伐棒出击！">⚔️</button>
-        <button id="btn-treat" class="dock-btn" type="button" title="投喂零食">🍰</button>
-        <button id="btn-fortune" class="dock-btn" type="button" title="吉伊今日欧皇抽签">🎁</button>
-        <button id="btn-roam" class="dock-btn is-active" type="button" title="切换模式：自由漫步 / 安静蹲角">🐾</button>
-        <button id="btn-focus" class="dock-btn" type="button" title="一起打工 25 分钟专注钟">📖</button>
-        <button id="btn-sound" class="dock-btn" type="button" title="声音开关（默认静音）">🔇</button>
+      <!-- Treat Picker Popover (🍰 投喂) -->
+      <div id="treat-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="投喂零食">
+        <div class="pop-label">🍰 投喂零食</div>
+        <div class="pop-grid">
+          <button class="pop-item" data-treat="cake" type="button">🍰<span>草莓蛋糕</span></button>
+          <button class="pop-item" data-treat="gingerbread" type="button">🍪<span>姜饼人</span></button>
+          <button class="pop-item" data-treat="milk" type="button">🥛<span>热牛奶</span></button>
+          <button class="pop-item" data-treat="ramen" type="button">🍜<span>郎拉面</span></button>
+        </div>
+      </div>
+
+      <!-- Focus & Reminders Popover (⏱ 专注与提醒) -->
+      <div id="tools-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="专注与提醒">
+        <div class="pop-label">📖 一起打工专注钟</div>
+        <div id="tools-focus-idle" class="pop-focus-row">
+          <button class="focus-opt" data-min="15" type="button">15分</button>
+          <button class="focus-opt is-default" data-min="25" type="button">25分</button>
+          <button class="focus-opt" data-min="45" type="button">45分</button>
+        </div>
+        <div id="tools-focus-running" class="pop-focus-row hidden">
+          <button id="btn-tools-pause" class="focus-opt is-default" type="button">⏸ 暂停</button>
+          <button id="btn-tools-stop" class="focus-opt" type="button">⏹ 结束</button>
+        </div>
+        <div class="pop-divider"></div>
+        <div class="pop-stack">
+          <button id="btn-tools-water" class="pop-toggle-row" type="button">
+            <span>💧 喝水护眼 (45分)</span>
+            <span id="badge-tools-water" class="pop-pill">关</span>
+          </button>
+          <button id="btn-tools-offwork" class="pop-toggle-row" type="button">
+            <span>🌇 下班倒计时</span>
+            <span id="badge-tools-offwork" class="pop-pill">未设</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Switches Popover (⚙️ 快捷开关) -->
+      <div id="prefs-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="快捷开关">
+        <div class="pop-label">⚙️ 快捷开关</div>
+        <div class="pop-grid">
+          <button id="btn-pref-roam" class="pop-item is-on" type="button">
+            <span id="icon-pref-roam">🐾</span><span id="lbl-pref-roam">自由漫步</span>
+          </button>
+          <button id="btn-pref-sound" class="pop-item" type="button">
+            <span id="icon-pref-sound">🔇</span><span id="lbl-pref-sound">已静音</span>
+          </button>
+          <button id="btn-pref-power" class="pop-item" type="button">
+            <span>🌙</span><span id="lbl-pref-power">省电休眠</span>
+          </button>
+          <button id="btn-pref-guide" class="pop-item" type="button">
+            <span>❓</span><span>玩法引导</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Ultra-Compact 5-Button Grouped Pastel Hover Mini-Dock -->
+      <div id="mini-dock" class="mini-dock interactive-ui" role="toolbar" aria-label="吉伊快捷面板">
+        <button id="btn-dock-play" class="dock-btn" type="button" title="玩耍：拔草 / 讨伐棒 / 抽签 / 姿态">🎮</button>
+        <button id="btn-dock-treat" class="dock-btn" type="button" title="投喂零食">🍰</button>
+        <button id="btn-dock-tools" class="dock-btn" type="button" title="专注钟与提醒">⏱</button>
+        <button id="btn-dock-diary" class="dock-btn" type="button" title="陪伴小本本">📓</button>
+        <button id="btn-dock-prefs" class="dock-btn" type="button" title="常用开关与引导">⚙️</button>
       </div>
 
       <!-- Web preview hint (hidden in Tauri desktop app) -->
       <div class="web-hint web-only">
-        摸头会开心♪ · 连戳会哭哭 · 右键打开菜单 · 快速晃鼠标掏粉色讨伐棒
+        摸头会开心♪ · 连戳会哭哭 · 右键打开菜单 · 拔草解压 / 陪伴小本本
       </div>
     </div>
 

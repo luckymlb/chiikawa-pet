@@ -53,8 +53,19 @@ export class ChiikawaRenderer {
     this.loadedSkins = new Map();
     this.particles = [];
 
+    // Smooth pose crossfade state (prevents jarring peripheral "flash" on quiet state changes)
+    this._activeSpriteKey = 'idle';
+    this._activeFlipped = false;
+    this._prevSpriteKey = null;
+    this._prevFlipped = false;
+    this._crossfade = 1;
+
     this._preloadSkin(SKINS[0]);
     this.resize();
+  }
+
+  isTransitioning() {
+    return this._crossfade < 1;
   }
 
   _preloadSkin(skin) {
@@ -96,6 +107,13 @@ export class ChiikawaRenderer {
   }
 
   updateParticles(dt, state) {
+    if (this._crossfade < 1) {
+      this._crossfade = Math.min(1, this._crossfade + dt / 0.22);
+      if (this._crossfade >= 1) {
+        this._prevSpriteKey = null;
+      }
+    }
+
     if (state.mode === 'cry' && Math.random() < dt * 6.5) {
       const side = Math.random() > 0.5 ? 1 : -1;
       this.particles.push({
@@ -109,18 +127,21 @@ export class ChiikawaRenderer {
         size: 0.9,
         rot: 0,
       });
-    } else if (state.mode === 'sleep' && !state.powerSave && Math.random() < dt * 0.22) {
-      this.particles.push({
-        kind: 'zzz',
-        x: 34,
-        y: -96,
-        vx: 7,
-        vy: -16,
-        life: 0,
-        maxLife: 1.6,
-        size: 0.86,
-        rot: 0,
-      });
+    } else if (state.mode === 'sleep' && !state.powerSave) {
+      const zzzRate = state.isLateNight ? 0.09 : 0.18;
+      if (Math.random() < dt * zzzRate) {
+        this.particles.push({
+          kind: 'zzz',
+          x: 34,
+          y: -96,
+          vx: 6,
+          vy: -14,
+          life: 0,
+          maxLife: 1.75,
+          size: 0.84,
+          rot: 0,
+        });
+      }
     } else if (state.mode === 'pet' && Math.random() < dt * (state.petLevel > 1 ? 5.2 : 3.2)) {
       this.spawnBurst(
         Math.random() > 0.35 ? 'heart' : 'note',
@@ -246,15 +267,36 @@ export class ChiikawaRenderer {
       sx = 1.045 + Math.sin(t * 5.2) * 0.024;
       sy = 0.955 - Math.sin(t * 5.2) * 0.024;
     } else if (state.mode === 'sleep') {
-      const breath = Math.sin(t * 1.5);
+      const sleepFreq = state.isLateNight ? 1.05 : 1.4;
+      const breath = Math.sin(t * sleepFreq);
       bodyY = 3;
-      sx = 1.02 + breath * 0.02;
-      sy = 0.98 - breath * 0.02;
+      sx = 1.018 + breath * 0.016;
+      sy = 0.982 - breath * 0.016;
     } else if (state.mode === 'eat') {
-      const chew = Math.abs(Math.sin(t * 11.0));
-      bodyY = -chew * 2.5;
-      sx = 1 + (0.5 - chew) * 0.045;
-      sy = 1 - (0.5 - chew) * 0.045;
+      if (state.eatQuiet) {
+        // Quiet automatic snacking ("自己默默吃东西"): zero vertical hopping,
+        // calm breathing with occasional gentle slow nibbles
+        const breath = Math.sin(t * 1.8) * 0.011;
+        const cycle = t % 4.2;
+        const nibble =
+          cycle < 1.15
+            ? Math.pow(Math.max(0, Math.sin((cycle / 1.15) * Math.PI * 2)), 1.8)
+            : 0;
+        tilt = Math.sin(t * 1.2) * 0.012;
+        sx = 1 + breath + nibble * 0.013;
+        sy = 1 - breath - nibble * 0.013;
+      } else {
+        // Active user-fed eating: organic 2-bite chew + content savoring pause (no frantic bounce!)
+        const cycle = t % 2.4;
+        const chew =
+          cycle < 1.15
+            ? Math.pow(Math.max(0, Math.sin((cycle / 1.15) * Math.PI * 2)), 1.6)
+            : 0;
+        bodyY = -chew * 1.1;
+        tilt = Math.sin(t * 2.2) * 0.022;
+        sx = 1 + chew * 0.022;
+        sy = 1 - chew * 0.022;
+      }
     } else if (state.mode === 'celebrate') {
       const jump = Math.abs(Math.sin(t * 8.8));
       bodyY = -jump * 12.5;
@@ -284,33 +326,63 @@ export class ChiikawaRenderer {
     ctx.rotate(tilt);
     ctx.scale(sx, sy);
 
-    // 3. Draw high-res pure-white Nagano Chiikawa sprite
+    // 3. Draw high-res pure-white Nagano Chiikawa sprite (with 220ms smooth pose crossfade)
     const skin = SKINS[state.skinIndex] || SKINS[0];
     const spriteMap = this.loadedSkins.get(skin.id);
     const spriteKey = this._pickSpriteKey(state);
-    const img = spriteMap?.[spriteKey] || spriteMap?.idle;
+    const shouldFlip =
+      (spriteKey === 'walk' || spriteKey === 'walk2' || spriteKey === 'brave') &&
+      state.facing > 0;
 
-    if (img && img.complete && img.naturalWidth > 0) {
+    if (spriteKey !== this._activeSpriteKey) {
+      const isRapidPair =
+        (spriteKey === 'blink' && this._activeSpriteKey === 'idle') ||
+        (spriteKey === 'idle' && this._activeSpriteKey === 'blink') ||
+        (spriteKey === 'walk' && this._activeSpriteKey === 'walk2') ||
+        (spriteKey === 'walk2' && this._activeSpriteKey === 'walk');
+      if (!isRapidPair) {
+        this._prevSpriteKey = this._activeSpriteKey;
+        this._prevFlipped = this._activeFlipped;
+        this._crossfade = 0;
+      }
+      this._activeSpriteKey = spriteKey;
+      this._activeFlipped = shouldFlip;
+    } else {
+      this._activeFlipped = shouldFlip;
+    }
+
+    const drawSpriteFrame = (key, flip, alpha) => {
+      const frameImg = spriteMap?.[key] || spriteMap?.idle;
+      if (!frameImg || !frameImg.complete || frameImg.naturalWidth <= 0 || alpha <= 0.01) return;
       const drawSize = 158;
       ctx.save();
-      // Both walk.png and walk2.png step toward the left (-1) with tail on right -> flip when walking right (+1)!
-      // brave.png points sasumata left -> flip when facing right (+1)!
-      const shouldFlip =
-        ((spriteKey === 'walk' || spriteKey === 'walk2' || spriteKey === 'brave') &&
-          state.facing > 0);
-      if (shouldFlip) {
+      ctx.globalAlpha = alpha;
+      if (flip) {
         ctx.scale(-1, 1);
       }
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       const footOffset = drawSize * (22 / 384);
-      ctx.drawImage(img, -drawSize / 2, -drawSize + footOffset, drawSize, drawSize);
+      ctx.drawImage(frameImg, -drawSize / 2, -drawSize + footOffset, drawSize, drawSize);
       ctx.restore();
+    };
+
+    if (this._crossfade < 1 && this._prevSpriteKey) {
+      const p = this._crossfade * this._crossfade * (3 - 2 * this._crossfade);
+      const cushion = 1 + Math.sin(p * Math.PI) * 0.014;
+      ctx.save();
+      ctx.scale(cushion, 2 - cushion);
+      drawSpriteFrame(this._prevSpriteKey, this._prevFlipped, 1 - p);
+      drawSpriteFrame(this._activeSpriteKey, this._activeFlipped, p);
+      ctx.restore();
+    } else {
+      drawSpriteFrame(this._activeSpriteKey, this._activeFlipped, 1);
     }
 
     // Show tiny non-cake treat badge only when eating gingerbread / milk / ramen (cake is built into eat.png!)
     if (state.mode === 'eat' && state.treat && state.treat !== 'cake') {
-      this._drawTreatBadge(ctx, state.treat, Math.sin(t * 11) * 2.5);
+      const badgeBob = state.eatQuiet ? Math.sin(t * 1.6) * 0.6 : Math.sin(t * 2.6) * 1.1;
+      this._drawTreatBadge(ctx, state.treat, badgeBob);
     }
 
     // 4. Floating expressive particles
@@ -322,6 +394,79 @@ export class ChiikawaRenderer {
     }
 
     ctx.restore();
+
+    // 6. Interactive Grass Tufts for "🌿 一起拔草解压" mini-game (drawn in ground space so tufts stay planted!)
+    if (Array.isArray(state.weeds) && state.weeds.length > 0) {
+      ctx.save();
+      ctx.translate(cx, groundY);
+      ctx.scale(scale, scale);
+      this._drawWeeds(ctx, state.weeds, t);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Hit-tests whether a pointer click (clientX, clientY) hits an unpulled grass tuft.
+   * Returns the tuft id or null.
+   */
+  hitTestWeed(clientX, clientY, weeds) {
+    if (!Array.isArray(weeds) || !weeds.length) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const scale = Math.min(this.width / 220, this.height / 240);
+    const cx = this.width * 0.5;
+    const groundY = this.height - 42 * scale;
+    const localX = (clientX - rect.left - cx) / scale;
+    const localY = (clientY - rect.top - groundY) / scale;
+
+    for (const weed of weeds) {
+      if (weed.pulled) continue;
+      const dist = Math.hypot(localX - weed.x, localY - (weed.y - 10));
+      if (dist <= 20) {
+        return weed.id;
+      }
+    }
+    return null;
+  }
+
+  _drawWeeds(ctx, weeds, t) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const w of weeds) {
+      if (w.pulled) continue;
+      const sway = Math.sin(t * 3.4 + w.swayPhase) * 0.12;
+      ctx.save();
+      ctx.translate(w.x, w.y);
+      ctx.rotate(sway);
+      ctx.scale(w.scale, w.scale);
+
+      // Soft inviting pulse ring under unpulled grass so user knows to click it!
+      const glow = 0.22 + 0.16 * Math.sin(t * 4.2 + w.swayPhase);
+      ctx.fillStyle = `rgba(126, 212, 137, ${glow.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 13, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hand-drawn 3-blade Nagano-style grass tuft
+      ctx.fillStyle = '#7BD486';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.quadraticCurveTo(-12, -10, -10, -18);
+      ctx.quadraticCurveTo(-4, -12, -2, -5);
+      ctx.quadraticCurveTo(-1, -16, 1, -22);
+      ctx.quadraticCurveTo(5, -14, 3, -5);
+      ctx.quadraticCurveTo(8, -12, 11, -16);
+      ctx.quadraticCurveTo(10, -7, 4, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -422,6 +567,14 @@ export class ChiikawaRenderer {
         ctx.beginPath();
         ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'leaf') {
+        ctx.fillStyle = '#6ED07B';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 5.2, 2.6, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       } else if (p.kind === 'sparkle') {
         ctx.fillStyle = '#FFD45E';
         ctx.beginPath();
