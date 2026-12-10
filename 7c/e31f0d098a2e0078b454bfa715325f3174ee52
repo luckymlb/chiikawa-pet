@@ -1,0 +1,32 @@
+.github/workflows/build-windows.yml
+  h_29263acf402856 42
+README.md
+  h_29263acf402856 1-83,86-88,91,94,97,101-107,109
+package.json
+  h_29263acf402856 2,4
+src-tauri/Cargo.toml
+  h_29263acf402856 2,8
+src-tauri/capabilities/default.json
+  h_29263acf402856 4
+src-tauri/src/main.rs
+  h_29263acf402856 4
+src-tauri/tauri.conf.json
+  h_29263acf402856 3,5,17
+src/main.js
+  h_29263acf402856 565,645,758,776,1234,1333,1432
+src/pet/ChiikawaRenderer.js
+  h_29263acf402856 20
+src/pet/audio.js
+  h_29263acf402856 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7ce31f0d098a2e0078b454bfa715325f3174ee52",
+  "prompts": {},
+  "humans": {
+    "h_29263acf402856": {
+      "author": "lucky <1517237253@qq.com>"
+    }
+  }
+}
