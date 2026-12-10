@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Chiikawa Christmas Pet",
+  "productName": "Chiikawa Pet",
   "version": "1.0.0",
-  "identifier": "com.merrychristmas.chiikawapet",
+  "identifier": "com.luckymlb.chiikawapet",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5179",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Chiikawa 圣诞桌宠",
+        "title": "Chiikawa 桌宠 · 原皮吉伊",
         "width": 220,
         "height": 240,
         "resizable": false,

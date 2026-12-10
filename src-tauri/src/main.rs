@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    chiikawa_christmas_pet_lib::run()
+    chiikawa_pet_lib::run()
 }

@@ -1,42 +1,109 @@
-# 吉伊（Chiikawa）圣诞桌面宠物（Tauri 2 极速轻量版）
+<div align="center">
 
-一款超轻量、手绘治愈风的 **吉伊（ちいかわ）圣诞桌面宠物**，支持 **Windows & macOS** 桌面透明悬浮。无 3D 渲染负担，内存极低、CPU 近乎零占用。
+<img src="./src/assets/sprites/classic/happy.png" width="128" alt="Chiikawa Pet" />
 
-## 特色玩法
+# 🐾 吉伊桌面宠物 · Chiikawa Pet
 
-- **手绘还原软 Q 吉伊**：Nagano 风格柔暖墨线、糯米糍弹性挤压动画、物理弹簧圣诞帽毛球与围巾。
-- **3 套圣诞/经典装扮一键换**：
-  - 🎅 圣诞小红帽 + 红白毛绒斗篷
-  - 🦌 冬日长毛 + 驯鹿发箍 + 针织围巾
-  - 🎀 经典粉色小熊斜挎包
-- **两种活动模式自由切换**：
-  - **🐾 自由漫步模式**：沿任务栏/桌面边缘小碎步散步（偶尔还会平地摔小趴菜！），随时可拎起放任意位置。
-  - **🏠 安静蹲角模式**：乖乖待在你摆放的角落里看书、搓雪球、捧热可可、抱礼物盒或吹鼻涕泡打瞌睡。
-- **灵魂互动彩蛋**：
-  - 鼠标轻抚头顶 → 眯眼冒爱心 `嗯~♪`
-  - 连戳肚子 3 下 → 委屈大眼蓄满泪珠 `哇…哇哇…`（再摸摸头就会破涕为笑）
-  - 按住拎起拖动 → 悬空慌张乱蹬小短腿
-  - 鼠标快速在面前晃动 → 勇敢但腿抖地掏出**粉色讨伐棒（刺叉）** `呀——!!`
-  - 投喂 4 种零食（草莓圣诞蛋糕 / 姜饼人 / 热牛奶 / 郎拉面）、**吉伊欧皇圣诞抽签**、**一起打工 25 分钟专注钟**
-- **默认静音**：可随时通过底部悬浮小图标或系统托盘手动开启可爱音效。
+**超轻量、手绘治愈风原皮吉伊（ちいかわ）桌面宠物 — 支持 macOS & Windows 透明悬浮**
 
-## 运行与打包
+[![Release](https://img.shields.io/github/v/release/luckymlb/chiikawa-pet?style=flat-square&color=ff8fa8&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/luckymlb/chiikawa-pet/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-6c8cff?style=flat-square)](#%EF%B8%8F-%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85)
+[![Tauri 2](https://img.shields.io/badge/Built%20with-Tauri%202-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
+[![Size](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E5%8C%85-~2--4MB-88c999?style=flat-square)](#%EF%B8%8F-%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85)
+
+[⬇️ 前往 Releases 直接下载](https://github.com/luckymlb/chiikawa-pet/releases/latest) · [✨ 核心玩法](#-核心玩法与特色) · [🛠 本地开发与打包](#-本地开发与打包)
+
+</div>
+
+---
+
+## 🎬 实机效果演示
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center">
+      <img src="./docs/assets/demo-interactions.gif" width="320" alt="吉伊互动演示：摸头、戳肚子、讨伐棒、投喂零食" /><br/>
+      <b>摸头开心 · 连戳哭哭 · 粉色讨伐棒 · 投喂零食</b>
+    </td>
+    <td align="center">
+      <img src="./docs/assets/demo-features.gif" width="320" alt="吉伊功能演示：拔草解压、每日抽签、陪伴小本本、番茄专注钟" /><br/>
+      <b>拔草解压 · 欧皇抽签 · 陪伴小本本 · 专注钟与提醒</b>
+    </td>
+  </tr>
+</table>
+</div>
+
+---
+
+## ⬇️ 直接下载安装
+
+前往 [**Releases 最新版本**](https://github.com/luckymlb/chiikawa-pet/releases/latest) 直接下载对应平台的安装包，解压/安装即可把吉伊领回桌面：
+
+| 平台 | 推荐安装包 | 说明 |
+| --- | --- | --- |
+| **macOS (Apple Silicon / M 芯片)** | `Chiikawa-Pet-v1.0.0-macOS-aarch64.dmg` | 双击挂载后拖入「应用程序」即可（约 2.2 MB） |
+| **Windows (64位 · 安装版)** | `Chiikawa-Pet-v1.0.0-Windows-x64-Setup.exe` | 中文安装向导，支持快捷方式与卸载（约 3.7 MB） |
+| **Windows (64位 · 绿色便携版)** | `Chiikawa-Pet-v1.0.0-Windows-x64-Portable.exe` | 无需安装，双击即运行（约 4.0 MB） |
+
+> 💡 **macOS 首次打开提示「已损坏 / 无法验证开发者」？**  
+> 因为开源个人应用未购买苹果开发者签名，在终端执行一次以下命令即可正常打开：
+> ```bash
+> xattr -cr "/Applications/Chiikawa Pet.app"
+> ```
+
+---
+
+## ✨ 核心玩法与特色
+
+### 1. 原汁原味 · 极速轻量
+- **手绘纯白原皮吉伊**：Nagano 风格柔和墨线、软 Q 糯米糍弹性挤压动效、自然眨眼与呼吸节奏。
+- **Tauri 2 原生驱动**：无 3D 渲染和 Electron 负担，安装包仅 **2~4 MB**，静置时 CPU 近乎零占用，支持 **省电休眠模式**。
+- **安静陪伴不打扰**：默认静音、无弹窗骚扰；长时间不互动会自动进入慢节奏安静陪伴（看书、打盹、偶尔饭点偷吃小零食或轻轻散个步），工作学习零干扰。
+
+### 2. 灵魂桌面互动
+- **轻抚 / 轻点头顶** → 眯眼冒爱心与音符 `嘿嘿♪`
+- **连戳肚子 3 下** → 委屈大眼蓄满泪珠 `哇…哇哇…别戳了…`（再摸摸头就会破涕为笑）
+- **按住拎起拖动** → 悬空慌张乱蹬小短腿，随意放到屏幕任意角落
+- **鼠标快速晃动 / 点击讨伐棒** → 勇敢但腿抖地掏出**粉色讨伐棒（刺叉）** `呀——!!`
+- **投喂 4 种零食** → 🍰 草莓奶油蛋糕 / 🍪 姜饼人 / 🥛 热牛奶 / 🍜 郎拉面
+
+### 3. 打工人 & 学生党治愈小工具（悬停底部 5 键胶囊 Dock）
+- **🌿 拔草解压小游戏**：随时和吉伊一起在桌面拔 5 簇小草，赚到报酬一起撒花庆祝。
+- **🎁 每日欧皇抽签**：每天一支专属吉伊运势签，把吉伊的逆天抽奖运分你一半。
+- **📖 一起打工专注钟**：15 / 25 / 45 分钟番茄钟，支持随时暂停/继续，吉伊会掏出小本子陪你认真学习工作。
+- **💧 喝水护眼 & 🌇 下班倒计时**：可按需开启每 45 分钟喝水提醒、自定义下班时间倒计时（默认静默，绝不强行打扰）。
+- **📓 陪伴小本本**：记录陪伴天数、摸头次数、投喂零食、打工/拔草次数，解锁「摸头狂魔」「甜品鉴赏家」「除草5级搭档」「吉伊最佳挚友」等可爱称号。
+- **🧭 5 步微引导**：首次打开有轻巧的新手引导，30 秒上手全部互动。
+
+---
+
+## 🛠 本地开发与打包
+
+环境要求：Node.js 20+、Rust Stable（打包桌面端时需要）。
 
 ```bash
+# 1. 克隆仓库并安装依赖
+git clone https://github.com/luckymlb/chiikawa-pet.git
+cd chiikawa-pet
 npm install
 
-# 本地预览（浏览器）
+# 2. 浏览器本地预览
 npm run dev
 
-# 启动桌面悬浮桌宠（macOS / Windows）
+# 3. 启动桌面悬浮桌宠（macOS / Windows）
 npm run tauri:dev
 
-# 打包当前平台发行版
+# 4. 打包当前平台发行版
 npm run tauri:build
 ```
 
-## 在 Mac 上自动产出 Windows `.exe`
+Windows 发行版也可通过本仓库内置的 GitHub Actions（`.github/workflows/build-windows.yml`）自动构建。
 
-推送本目录至 GitHub 仓库后，进入 **Actions → Build Chiikawa Christmas Pet (Windows) → Run workflow**，2～3 分钟即可下载：
-- 单文件便携版：`chiikawa-christmas-pet.exe`
-- 中文安装版：`Chiikawa Christmas Pet_*_x64-setup.exe`
+---
+
+## 📄 说明与致敬
+
+本项目为开源非商业同人桌面宠物，角色形象灵感致敬 Nagano 老师作品《ちいかわ（Chiikawa）》，仅供个人学习与治愈陪伴使用。
+
+如果这只小吉伊有治愈到你，欢迎点一颗 ⭐ **Star** 支持一下！

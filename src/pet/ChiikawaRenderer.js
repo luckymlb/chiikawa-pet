@@ -17,7 +17,7 @@ import pochetteUrl from '../assets/sprites/classic/pochette.png';
  * - 2-frame alternating leg walk cycle (walk <-> walk2) with bouncy stride & soft dust puffs
  * - Dedicated illustrated sprites for studying (5級), eating strawberry cake, pink bear pochette,
  *   waving pink sasumata, crying with streaming tears, happy celebration, and sleeping with bubble!
- * - Modular SKINS architecture ready to plug in Christmas Outfit sprites next!
+ * - Modular SKINS architecture ready to plug in additional outfit sprites!
  */
 
 const INK = '#3E2C26';

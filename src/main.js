@@ -562,7 +562,7 @@ function finishOnboarding(celebrate = true) {
     setMode('celebrate', 3.6, '以后请多关照啦♪');
     renderer.spawnBurst('heart', 5, 0, -100);
     renderer.spawnBurst('sparkle', 6, 0, -104);
-    audio.playChristmasChime();
+    audio.playHappyChime();
   } else {
     setMode('idle', 38, null);
   }
@@ -642,7 +642,7 @@ function stopWeedingGame(completed) {
     setMode('celebrate', 4.6, '🌿 除草完成！赚到报酬啦♪');
     renderer.spawnBurst('sparkle', 7, 0, -104);
     renderer.spawnBurst('heart', 5, 0, -96);
-    audio.playChristmasChime();
+    audio.playHappyChime();
   } else {
     setMode('idle', 38, null);
   }
@@ -755,7 +755,7 @@ function rewardHeadPet(isStroke = false) {
     setMode('celebrate', 4.2, line);
     renderer.spawnBurst('heart', 5, 0, -100);
     renderer.spawnBurst('sparkle', 5, 0, -106);
-    audio.playChristmasChime();
+    audio.playHappyChime();
   } else {
     state.petLevel = 1;
     const line = PET_LINES_L1[Math.floor(Math.random() * PET_LINES_L1.length)];
@@ -773,7 +773,7 @@ function triggerDoubleClickSurprise() {
       setMode('celebrate', 4.4, '好耶!! 一起加油♪');
       renderer.spawnBurst('sparkle', 6, 0, -104);
       renderer.spawnBurst('heart', 4, 0, -96);
-      audio.playChristmasChime();
+      audio.playHappyChime();
     },
     () => {
       setMode('pochette', 7.5, '看我的粉色小熊包♪');
@@ -1231,7 +1231,7 @@ function openDailyFortune(forceRedraw = false) {
   setMode('celebrate', 4.2, null);
   renderer.spawnBurst('sparkle', 7, 0, -104);
   renderer.spawnBurst('heart', 3, 0, -96);
-  audio.playChristmasChime();
+  audio.playHappyChime();
 }
 
 function openDiaryCard() {
@@ -1330,7 +1330,7 @@ setInterval(() => {
       setMode('celebrate', 6.5, '🎉 到点下班啦！今天辛苦啦♪');
       renderer.spawnBurst('sparkle', 8, 0, -104);
       renderer.spawnBurst('heart', 6, 0, -96);
-      audio.playChristmasChime();
+      audio.playHappyChime();
     }
   }
 }, 30000);
@@ -1429,7 +1429,7 @@ function stopFocusPomodoro(completed) {
     setMode('celebrate', 5.2, '打工完成！辛苦啦♪');
     renderer.spawnBurst('sparkle', 8, 0, -104);
     renderer.spawnBurst('heart', 5, 0, -96);
-    audio.playChristmasChime();
+    audio.playHappyChime();
   } else {
     setMode('idle', 38, '休息一下吧♪');
   }

@@ -77,7 +77,7 @@ export class PetAudio {
     this._tone(680, 960, 0.12, 0.055, 'sine', 0.23);
   }
 
-  playChristmasChime() {
+  playHappyChime() {
     // Sparkling jingle bell arpeggio for fortune draw & focus completion
     const notes = [1046.5, 1318.5, 1568.0, 2093.0];
     notes.forEach((f, idx) => {

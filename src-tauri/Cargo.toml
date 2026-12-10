@@ -1,11 +1,11 @@
 [package]
-name = "chiikawa-christmas-pet"
+name = "chiikawa-pet"
 version = "1.0.0"
 description = "Ultra-lightweight Nagano-style Chiikawa Desktop Pet for macOS & Windows"
 edition = "2021"
 
 [lib]
-name = "chiikawa_christmas_pet_lib"
+name = "chiikawa_pet_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
