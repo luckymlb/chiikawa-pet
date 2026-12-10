@@ -1,0 +1,14 @@
+src/main.js
+  h_29263acf402856 382,385-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ec8465c79d6acb97f91683f8e68dc6614187752",
+  "prompts": {},
+  "humans": {
+    "h_29263acf402856": {
+      "author": "lucky <1517237253@qq.com>"
+    }
+  }
+}
