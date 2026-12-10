@@ -379,8 +379,28 @@ function pickNextQuietMode() {
   }
 
   // After 9 minutes untouched -> ultra-slow serene life (3–5 min per pose, never locked forever!)
+  // If Roam is enabled during daytime (06:00-22:59), occasionally takes a brief quiet stroll (~every 12–18 min).
   const untouchedSec = state.time - state.lastActivePlaySec;
   if (untouchedSec >= LONG_IDLE_AFTER_SEC) {
+    if (state.mode === 'walk') {
+      const r = Math.random();
+      const rest =
+        r < 0.45
+          ? { mode: 'idle', dur: [160, 250] }
+          : r < 0.7
+            ? { mode: 'study', dur: [180, 260] }
+            : { mode: 'sleep', dur: [190, 290] };
+      setMode(rest.mode, rest.dur[0] + Math.random() * (rest.dur[1] - rest.dur[0]), null);
+      return;
+    }
+
+    const h = new Date().getHours();
+    if (state.roamEnabled && h >= 6 && h < 23 && Math.random() < 0.22) {
+      state.facing = Math.random() > 0.5 ? 1 : -1;
+      setMode('walk', 3.2 + Math.random() * 2.3, null);
+      return;
+    }
+
     let pick = pickLongIdleSereneMode();
     if (pick.mode === state.mode && pick.mode !== 'sleep') {
       pick = { mode: 'sleep', dur: [200, 300] };
