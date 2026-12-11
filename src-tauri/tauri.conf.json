@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Chiikawa Pet",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "com.luckymlb.chiikawapet",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -17,6 +17,22 @@
         "title": "Chiikawa 桌宠 · 原皮吉伊",
         "width": 220,
         "height": 240,
+        "resizable": false,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "acceptFirstMouse": true,
+        "visible": false
+      },
+      {
+        "label": "panel",
+        "title": "Chiikawa 小画板",
+        "url": "index.html?view=panel",
+        "width": 224,
+        "height": 236,
         "resizable": false,
         "fullscreen": false,
         "decorations": false,

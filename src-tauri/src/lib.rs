@@ -26,6 +26,9 @@ const SIZE_PRESETS: [SizePreset; 3] = [
     SizePreset { key: "large", width: 280, height: 306 },
 ];
 
+const PANEL_LOGICAL_W: u32 = 224;
+const PANEL_LOGICAL_H: u32 = 236;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct PetConfig {
@@ -104,6 +107,9 @@ struct AppState {
     power_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     water_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     offwork_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    size_small_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    size_medium_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    size_large_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pin_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     lock_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     autostart_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -201,7 +207,17 @@ fn is_on_any_monitor(app: &AppHandle, x: i32, y: i32, w: i32, h: i32) -> bool {
     false
 }
 
+fn hide_card_panel_window(app: &AppHandle) {
+    if let Some(panel) = app.get_webview_window("panel") {
+        let _ = panel.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.emit("panel-closed", serde_json::json!(null));
+    }
+}
+
 fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
+    hide_card_panel_window(app);
     if let Some(win) = app.get_webview_window("main") {
         let old_pos = win.outer_position().ok();
         let old_size = win.outer_size().ok();
@@ -228,8 +244,28 @@ fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
                 cfg.y = Some(fy);
                 save_config(app, &cfg);
             };
+            sync_size_checkmarks(&state, preset.key);
+            emit_cmd(app, "size-changed", serde_json::json!(preset.key));
         }
     }
+}
+
+fn sync_size_checkmarks(state: &AppState, active_key: &str) {
+    if let Ok(g) = state.size_small_item.lock() {
+        if let Some(item) = g.as_ref() {
+            let _ = item.set_checked(active_key == "small");
+        }
+    };
+    if let Ok(g) = state.size_medium_item.lock() {
+        if let Some(item) = g.as_ref() {
+            let _ = item.set_checked(active_key == "medium");
+        }
+    };
+    if let Ok(g) = state.size_large_item.lock() {
+        if let Some(item) = g.as_ref() {
+            let _ = item.set_checked(active_key == "large");
+        }
+    };
 }
 
 /// Magnetic snap directly onto the OS `work_area()` bottom edge (flush above Dock / Taskbar)!
@@ -271,6 +307,9 @@ struct MenuChecks {
     power: CheckMenuItem<tauri::Wry>,
     water: CheckMenuItem<tauri::Wry>,
     offwork: MenuItem<tauri::Wry>,
+    size_small: CheckMenuItem<tauri::Wry>,
+    size_medium: CheckMenuItem<tauri::Wry>,
+    size_large: CheckMenuItem<tauri::Wry>,
     pin: CheckMenuItem<tauri::Wry>,
     lock: CheckMenuItem<tauri::Wry>,
     autostart: CheckMenuItem<tauri::Wry>,
@@ -282,7 +321,14 @@ fn build_pet_menu(
     cfg: &PetConfig,
     for_tray: bool,
 ) -> tauri::Result<(Menu<tauri::Wry>, MenuChecks)> {
-    let title_item = MenuItem::with_id(app, "title", "✨ 原皮吉伊桌宠", false, None::<&str>)?;
+    let version_str = env!("CARGO_PKG_VERSION");
+    let title_item = MenuItem::with_id(
+        app,
+        "title",
+        format!("✨ 吉伊桌宠 · v{}", version_str),
+        false,
+        None::<&str>,
+    )?;
     let sep1 = PredefinedMenuItem::separator(app)?;
 
     // Poses submenu
@@ -313,8 +359,10 @@ fn build_pet_menu(
 
     // Play & Companion items
     let weed_item = MenuItem::with_id(app, "weed_game", "🌿 一起拔草解压", true, None::<&str>)?;
+    let cameo_item = MenuItem::with_id(app, "cameo", "📣 喊小伙伴串门（小八/乌萨奇）", true, None::<&str>)?;
+    let decide_item = MenuItem::with_id(app, "decide", "🎲 吉伊帮我做决定", true, None::<&str>)?;
     let fortune_item = MenuItem::with_id(app, "fortune", "🎁 今日欧皇抽签", true, None::<&str>)?;
-    let diary_item = MenuItem::with_id(app, "diary", "📓 陪伴小本本", true, None::<&str>)?;
+    let diary_item = MenuItem::with_id(app, "diary", "📓 陪伴小本本 & 今日小事", true, None::<&str>)?;
 
     // Upgraded Focus Pomodoro submenu (15 / 25 / 45 min)
     let focus_15 = MenuItem::with_id(app, "focus_15", "⏱ 轻度专注 · 15 分钟", true, None::<&str>)?;
@@ -375,9 +423,30 @@ fn build_pet_menu(
         None::<&str>,
     )?;
 
-    let size_s = MenuItem::with_id(app, "size_small", "迷你 (170px)", true, None::<&str>)?;
-    let size_m = MenuItem::with_id(app, "size_medium", "经典 (220px)", true, None::<&str>)?;
-    let size_l = MenuItem::with_id(app, "size_large", "大号 (280px)", true, None::<&str>)?;
+    let size_s = CheckMenuItem::with_id(
+        app,
+        "size_small",
+        "迷你 (170px)",
+        true,
+        cfg.size_key == "small",
+        None::<&str>,
+    )?;
+    let size_m = CheckMenuItem::with_id(
+        app,
+        "size_medium",
+        "经典 (220px)",
+        true,
+        cfg.size_key != "small" && cfg.size_key != "large",
+        None::<&str>,
+    )?;
+    let size_l = CheckMenuItem::with_id(
+        app,
+        "size_large",
+        "大号 (280px)",
+        true,
+        cfg.size_key == "large",
+        None::<&str>,
+    )?;
     let size_sub = Submenu::with_items(app, "📐 宠物大小", true, &[&size_s, &size_m, &size_l])?;
 
     let pin_item = CheckMenuItem::with_id(
@@ -406,6 +475,13 @@ fn build_pet_menu(
         autostart_enabled,
         None::<&str>,
     )?;
+    let whats_new_item = MenuItem::with_id(
+        app,
+        "whats_new",
+        format!("✨ 新版功能导览 (v{})", version_str),
+        true,
+        None::<&str>,
+    )?;
     let guide_item = MenuItem::with_id(app, "guide", "❓ 玩法新手引导", true, None::<&str>)?;
     let reset_pos = MenuItem::with_id(app, "reset_pos", "↺ 回到桌面右下角", true, None::<&str>)?;
 
@@ -421,6 +497,8 @@ fn build_pet_menu(
                 &pose_sub,
                 &feed_sub,
                 &weed_item,
+                &cameo_item,
+                &decide_item,
                 &fortune_item,
                 &diary_item,
                 &focus_sub,
@@ -433,6 +511,7 @@ fn build_pet_menu(
                 &pin_item,
                 &lock_item,
                 &autostart_item,
+                &whats_new_item,
                 &guide_item,
                 &reset_pos,
                 &sep3,
@@ -446,6 +525,8 @@ fn build_pet_menu(
                 &pose_sub,
                 &feed_sub,
                 &weed_item,
+                &cameo_item,
+                &decide_item,
                 &fortune_item,
                 &diary_item,
                 &focus_sub,
@@ -457,6 +538,7 @@ fn build_pet_menu(
                 &size_sub,
                 &pin_item,
                 &lock_item,
+                &whats_new_item,
                 &guide_item,
                 &reset_pos,
                 &sep3,
@@ -473,6 +555,9 @@ fn build_pet_menu(
             power: power_item,
             water: water_item,
             offwork: offwork_item,
+            size_small: size_s,
+            size_medium: size_m,
+            size_large: size_l,
             pin: pin_item,
             lock: lock_item,
             autostart: autostart_item,
@@ -494,12 +579,15 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "feed_milk" => emit_cmd(app, "feed", serde_json::json!("milk")),
         "feed_ramen" => emit_cmd(app, "feed", serde_json::json!("ramen")),
         "weed_game" => emit_cmd(app, "weed-game", serde_json::json!(null)),
+        "cameo" => emit_cmd(app, "cameo", serde_json::json!(null)),
+        "decide" => emit_cmd(app, "decide", serde_json::json!(null)),
         "fortune" => emit_cmd(app, "fortune", serde_json::json!(null)),
         "diary" => emit_cmd(app, "diary", serde_json::json!(null)),
         "focus_15" => emit_cmd(app, "focus", serde_json::json!(15)),
         "focus_25" => emit_cmd(app, "focus", serde_json::json!(25)),
         "focus_45" => emit_cmd(app, "focus", serde_json::json!(45)),
         "offwork_setup" => emit_cmd(app, "offwork-setup", serde_json::json!(null)),
+        "whats_new" => emit_cmd(app, "whats-new", serde_json::json!(null)),
         "guide" => emit_cmd(app, "guide", serde_json::json!(null)),
         "water_reminder" => {
             let next = if let Ok(mut c) = st.config.lock() {
@@ -582,6 +670,9 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_always_on_top(next);
             }
+            if let Some(panel) = app.get_webview_window("panel") {
+                let _ = panel.set_always_on_top(next);
+            }
             if let Ok(g) = st.pin_item.lock() {
                 if let Some(item) = g.as_ref() {
                     let _ = item.set_checked(next);
@@ -597,6 +688,9 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
                 false
             };
             st.motion.click_through_locked.store(next, Ordering::Relaxed);
+            if next {
+                hide_card_panel_window(app);
+            }
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_ignore_cursor_events(next);
             }
@@ -619,6 +713,7 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             };
         }
         "reset_pos" => {
+            hide_card_panel_window(app);
             let preset = st
                 .config
                 .lock()
@@ -656,7 +751,8 @@ fn set_walk_state(state: State<'_, AppState>, walking: bool, dir: i32) {
 }
 
 #[tauri::command]
-fn begin_lift(state: State<'_, AppState>) {
+fn begin_lift(app: AppHandle, state: State<'_, AppState>) {
+    hide_card_panel_window(&app);
     let now = now_ms();
     state.motion.walk_active.store(false, Ordering::Relaxed);
     state.motion.lift_moved.store(false, Ordering::Relaxed);
@@ -678,6 +774,121 @@ fn show_context_menu(app: AppHandle, state: State<'_, AppState>) {
 #[tauri::command]
 fn set_overlay_open(state: State<'_, AppState>, open: bool) {
     state.motion.overlay_open.store(open, Ordering::Relaxed);
+}
+
+/// Opens the dedicated zero-flash transparent companion card window snugly beside Chiikawa.
+/// NEVER moves or resizes the `main` pet window -> 100% zero flicker!
+#[tauri::command]
+fn open_card_panel(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    card: String,
+    data: serde_json::Value,
+) -> String {
+    let Some(main_win) = app.get_webview_window("main") else {
+        return "left".to_string();
+    };
+    let Some(panel) = app.get_webview_window("panel") else {
+        return "left".to_string();
+    };
+
+    state.motion.walk_active.store(false, Ordering::Relaxed);
+
+    let scale = main_win.scale_factor().unwrap_or(1.0);
+    let (Ok(main_pos), Ok(main_size)) = (main_win.outer_position(), main_win.outer_size()) else {
+        return "left".to_string();
+    };
+    let monitor = main_win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+
+    let panel_w_px = (PANEL_LOGICAL_W as f64 * scale).round() as i32;
+    let panel_h_px = (PANEL_LOGICAL_H as f64 * scale).round() as i32;
+    // Tuck snugly into Chiikawa's transparent outer margin so the manga pointer arrow sits right next to Chiikawa!
+    let tuck_px = (14.0 * scale).round() as i32;
+
+    let (side, px, py) = if let Some(mon) = &monitor {
+        let wa = mon.work_area();
+        let pad = (6.0 * scale).round() as i32;
+        let left_x = main_pos.x - panel_w_px + tuck_px;
+        let right_x = main_pos.x + main_size.width as i32 - tuck_px;
+        let can_left = left_x >= wa.position.x + pad;
+        let can_right = right_x + panel_w_px <= wa.position.x + wa.size.width as i32 - pad;
+
+        let chosen_side = if can_left {
+            "left"
+        } else if can_right {
+            "right"
+        } else {
+            let center_x = main_pos.x + main_size.width as i32 / 2;
+            let mon_mid = wa.position.x + wa.size.width as i32 / 2;
+            if center_x >= mon_mid { "left" } else { "right" }
+        };
+
+        let raw_x = if chosen_side == "left" { left_x } else { right_x };
+        let clamped_x = raw_x.clamp(
+            wa.position.x + pad,
+            (wa.position.x + wa.size.width as i32 - panel_w_px - pad).max(wa.position.x + pad),
+        );
+        let ideal_y = main_pos.y + main_size.height as i32 - panel_h_px - (6.0 * scale).round() as i32;
+        let clamped_y = ideal_y.clamp(
+            wa.position.y + pad,
+            (wa.position.y + wa.size.height as i32 - panel_h_px - pad).max(wa.position.y + pad),
+        );
+        (chosen_side, clamped_x, clamped_y)
+    } else {
+        ("left", main_pos.x - panel_w_px + tuck_px, main_pos.y)
+    };
+
+    let always_on_top = state
+        .config
+        .lock()
+        .ok()
+        .map(|c| c.always_on_top)
+        .unwrap_or(true);
+
+    let _ = panel.set_always_on_top(always_on_top);
+    let _ = panel.set_size(LogicalSize::new(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64));
+    let _ = panel.set_position(PhysicalPosition::new(px, py));
+    let _ = panel.emit(
+        "panel-show",
+        serde_json::json!({ "card": card, "side": side, "data": data }),
+    );
+    let _ = panel.show();
+    let _ = panel.set_focus();
+
+    side.to_string()
+}
+
+#[tauri::command]
+fn close_card_panel(app: AppHandle) {
+    hide_card_panel_window(&app);
+}
+
+#[tauri::command]
+fn send_panel_action(app: AppHandle, action: serde_json::Value) {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.emit("panel-action", action);
+    }
+}
+
+#[tauri::command]
+fn cycle_size_preset(app: AppHandle, state: State<'_, AppState>) -> String {
+    let cur = state
+        .config
+        .lock()
+        .ok()
+        .map(|c| c.size_key.clone())
+        .unwrap_or_else(|| "medium".to_string());
+    let next = match cur.as_str() {
+        "small" => SIZE_PRESETS[1],
+        "medium" => SIZE_PRESETS[2],
+        _ => SIZE_PRESETS[0],
+    };
+    apply_size_preset(&app, next);
+    next.key.to_string()
 }
 
 #[tauri::command]
@@ -988,6 +1199,10 @@ pub fn run() {
             begin_lift,
             show_context_menu,
             set_overlay_open,
+            open_card_panel,
+            close_card_panel,
+            send_panel_action,
+            cycle_size_preset,
             sync_pet_state
         ])
         .setup(|app| {
@@ -1019,6 +1234,9 @@ pub fn run() {
                 power_item: Mutex::new(None),
                 water_item: Mutex::new(None),
                 offwork_item: Mutex::new(None),
+                size_small_item: Mutex::new(None),
+                size_medium_item: Mutex::new(None),
+                size_large_item: Mutex::new(None),
                 pin_item: Mutex::new(None),
                 lock_item: Mutex::new(None),
                 autostart_item: Mutex::new(None),
@@ -1068,6 +1286,14 @@ pub fn run() {
                 });
             }
 
+            if let Some(panel) = app.get_webview_window("panel") {
+                let _ = panel.set_always_on_top(cfg.always_on_top);
+                let _ = panel.set_skip_taskbar(true);
+                #[cfg(target_os = "macos")]
+                let _ = panel.set_visible_on_all_workspaces(true);
+                let _ = panel.hide();
+            }
+
             // Single global menu event listener handles BOTH the tray menu and
             // right-click popup_menu exactly once (registering both win.on_menu_event
             // and tray.on_menu_event causes every toggle to fire twice!).
@@ -1083,6 +1309,9 @@ pub fn run() {
                 if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
                 if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
                 if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
+                if let Ok(mut g) = st.size_small_item.lock() { *g = Some(checks.size_small); };
+                if let Ok(mut g) = st.size_medium_item.lock() { *g = Some(checks.size_medium); };
+                if let Ok(mut g) = st.size_large_item.lock() { *g = Some(checks.size_large); };
                 if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
                 if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
                 if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };

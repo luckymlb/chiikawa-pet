@@ -24,6 +24,14 @@ export function createDesktopBridge() {
       setWalkState() {},
       showContextMenu() {},
       setOverlayOpen() {},
+      async openCardPanel() {
+        return null;
+      },
+      closeCardPanel() {},
+      sendPanelAction() {},
+      async cycleSizePreset() {
+        return null;
+      },
       syncState() {},
       onCommand() {
         return () => {};
@@ -32,6 +40,15 @@ export function createDesktopBridge() {
         return () => {};
       },
       onCursorMove() {
+        return () => {};
+      },
+      onPanelShow() {
+        return () => {};
+      },
+      onPanelAction() {
+        return () => {};
+      },
+      onPanelClosed() {
         return () => {};
       },
       onDropped() {
@@ -82,6 +99,26 @@ export function createDesktopBridge() {
     setOverlayOpen(open) {
       invoke('set_overlay_open', { open: Boolean(open) }).catch(() => {});
     },
+    async openCardPanel(card, data = {}) {
+      try {
+        return await invoke('open_card_panel', { card, data });
+      } catch {
+        return null;
+      }
+    },
+    closeCardPanel() {
+      invoke('close_card_panel').catch(() => {});
+    },
+    sendPanelAction(action) {
+      invoke('send_panel_action', { action }).catch(() => {});
+    },
+    async cycleSizePreset() {
+      try {
+        return await invoke('cycle_size_preset');
+      } catch {
+        return null;
+      }
+    },
     syncState(patch) {
       invoke('sync_pet_state', { patch }).catch(() => {});
     },
@@ -102,6 +139,15 @@ export function createDesktopBridge() {
           cb(null, null);
         }
       });
+    },
+    onPanelShow(cb) {
+      return subscribe('panel-show', (payload) => cb(payload || {}));
+    },
+    onPanelAction(cb) {
+      return subscribe('panel-action', (payload) => cb(payload || {}));
+    },
+    onPanelClosed(cb) {
+      return subscribe('panel-closed', () => cb());
     },
     onDropped(cb) {
       return subscribe('pet-dropped', (snapped) => cb(Boolean(snapped)));

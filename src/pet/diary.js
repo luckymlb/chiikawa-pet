@@ -1,11 +1,12 @@
 /**
- * Lightweight, cozy Companion Diary (📓 陪伴小本本) + Off-Work Countdown helper.
- * Tracks days together, pets, treats, focus sessions, weeds pulled, and unlocks cute titles.
+ * Cozy Companion Diary (📓 陪伴小本本), Daily 3-Item Mini-Todo (📝 今日小事),
+ * Badge Progress & Unlock Detection, and Off-Work Countdown helper.
  */
 
 const DIARY_KEY = 'chiikawa-companion-diary-v1';
+const TODOS_KEY = 'chiikawa-daily-todos-v1';
 
-function todayDateStr() {
+export function todayDateStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -20,6 +21,9 @@ function loadRawDiary() {
       focusSessions: Number(parsed.focusSessions) || 0,
       weedsPulled: Number(parsed.weedsPulled) || 0,
       fortunes: Number(parsed.fortunes) || 0,
+      todosDone: Number(parsed.todosDone) || 0,
+      luckyClovers: Number(parsed.luckyClovers) || 0,
+      cameos: Number(parsed.cameos) || 0,
     };
   } catch {
     return {
@@ -29,6 +33,9 @@ function loadRawDiary() {
       focusSessions: 0,
       weedsPulled: 0,
       fortunes: 0,
+      todosDone: 0,
+      luckyClovers: 0,
+      cameos: 0,
     };
   }
 }
@@ -41,6 +48,56 @@ function saveRawDiary(data) {
   }
 }
 
+function buildBadges(d) {
+  return [
+    {
+      id: 'meet',
+      label: '🌱 初次相遇',
+      unlocked: true,
+      progress: '已解锁 ✓ · 和吉伊相遇啦',
+    },
+    {
+      id: 'pet',
+      label: '💕 摸头狂魔',
+      unlocked: d.pets >= 10,
+      progress: d.pets >= 10 ? `已解锁 ✓ · 累计摸头 ${d.pets} 次` : `摸头进度 ${d.pets}/10（还差 ${10 - d.pets} 次）`,
+    },
+    {
+      id: 'cake',
+      label: '🍰 甜品鉴赏家',
+      unlocked: d.treats >= 5,
+      progress: d.treats >= 5 ? `已解锁 ✓ · 累计投喂 ${d.treats} 次` : `投喂进度 ${d.treats}/5（还差 ${5 - d.treats} 次）`,
+    },
+    {
+      id: 'weed',
+      label: '🌿 除草5级搭档',
+      unlocked: d.weedsPulled >= 10 || d.focusSessions >= 1,
+      progress:
+        d.weedsPulled >= 10 || d.focusSessions >= 1
+          ? `已解锁 ✓ · 拔草 ${d.weedsPulled} / 专注 ${d.focusSessions}`
+          : `拔草 ${d.weedsPulled}/10 或完成 1 次专注解锁`,
+    },
+    {
+      id: 'luck',
+      label: '✨ 欧皇认证',
+      unlocked: d.fortunes >= 3,
+      progress: d.fortunes >= 3 ? `已解锁 ✓ · 累计抽签 ${d.fortunes} 次` : `抽签进度 ${d.fortunes}/3（还差 ${3 - d.fortunes} 次）`,
+    },
+    {
+      id: 'todo',
+      label: '📝 行动小能手',
+      unlocked: d.todosDone >= 3,
+      progress: d.todosDone >= 3 ? `已解锁 ✓ · 搞定 ${d.todosDone} 件小事` : `完成小事 ${d.todosDone}/3（还差 ${3 - d.todosDone} 件）`,
+    },
+    {
+      id: 'clover',
+      label: '🍀 幸运四叶草',
+      unlocked: d.luckyClovers >= 1,
+      progress: d.luckyClovers >= 1 ? `已解锁 ✓ · 拔到 ${d.luckyClovers} 棵稀有草` : '拔草时偶遇闪光四叶草解锁',
+    },
+  ];
+}
+
 export function touchDiaryToday() {
   const data = loadRawDiary();
   const today = todayDateStr();
@@ -51,29 +108,30 @@ export function touchDiaryToday() {
   return data;
 }
 
+/**
+ * Records a diary counter increment and returns any newly unlocked badges!
+ */
 export function recordDiaryEvent(field, amount = 1) {
-  const data = touchDiaryToday();
+  const before = touchDiaryToday();
+  const beforeUnlocked = new Set(buildBadges(before).filter((b) => b.unlocked).map((b) => b.id));
+
+  const data = { ...before };
   if (typeof data[field] === 'number') {
     data[field] += amount;
     saveRawDiary(data);
   }
-  return data;
+
+  const newlyUnlocked = buildBadges(data).filter((b) => b.unlocked && !beforeUnlocked.has(b.id));
+  return { data, newlyUnlocked };
 }
 
 export function getDiarySummary() {
   const d = touchDiaryToday();
   const days = Math.max(1, d.activeDates.length);
-
-  const badges = [
-    { id: 'meet', label: '🌱 初次相遇', unlocked: true },
-    { id: 'pet', label: '💕 摸头狂魔', unlocked: d.pets >= 10 },
-    { id: 'cake', label: '🍰 甜品鉴赏家', unlocked: d.treats >= 5 },
-    { id: 'weed', label: '🌿 除草5级搭档', unlocked: d.weedsPulled >= 10 || d.focusSessions >= 1 },
-    { id: 'luck', label: '✨ 欧皇认证', unlocked: d.fortunes >= 3 },
-  ];
+  const badges = buildBadges(d);
 
   const unlockedCount = badges.filter((b) => b.unlocked).length;
-  const bestFriend = unlockedCount >= 4;
+  const bestFriend = unlockedCount >= 5;
   const topTitle = bestFriend
     ? '🏆 吉伊最佳挚友'
     : [...badges].reverse().find((b) => b.unlocked)?.label || '🌱 初次相遇';
@@ -85,9 +143,66 @@ export function getDiarySummary() {
     focusSessions: d.focusSessions,
     weedsPulled: d.weedsPulled,
     fortunes: d.fortunes,
+    todosDone: d.todosDone,
+    luckyClovers: d.luckyClovers,
     topTitle,
     badges,
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DAILY 3-ITEM MINI TODO (📝 今日 3 件小事 — auto-refreshes cleanly each morning)
+// ─────────────────────────────────────────────────────────────────────────────
+export function loadTodayTodos() {
+  const today = todayDateStr();
+  try {
+    const saved = JSON.parse(localStorage.getItem(TODOS_KEY) || 'null');
+    if (saved && saved.date === today && Array.isArray(saved.items)) {
+      return saved.items.slice(0, 3);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function saveTodayTodos(items) {
+  try {
+    localStorage.setItem(
+      TODOS_KEY,
+      JSON.stringify({ date: todayDateStr(), items: items.slice(0, 3) })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function addTodayTodo(text) {
+  const clean = String(text || '').trim().slice(0, 26);
+  const items = loadTodayTodos();
+  if (!clean || items.length >= 3) return { items, added: false };
+  const next = [...items, { id: String(Date.now()), text: clean, done: false }];
+  saveTodayTodos(next);
+  return { items: next, added: true };
+}
+
+export function toggleTodayTodo(id) {
+  const items = loadTodayTodos();
+  let completedNow = false;
+  const next = items.map((item) => {
+    if (item.id !== id) return item;
+    const nextDone = !item.done;
+    if (nextDone) completedNow = true;
+    return { ...item, done: nextDone };
+  });
+  saveTodayTodos(next);
+  return { items: next, completedNow };
+}
+
+export function deleteTodayTodo(id) {
+  const next = loadTodayTodos().filter((item) => item.id !== id);
+  saveTodayTodos(next);
+  return next;
 }
 
 /**
@@ -108,6 +223,7 @@ export function getOffworkStatus(timeStr) {
       isDone: true,
       justReached: diffMs > -65000,
       text: '今天已经下班啦♪',
+      shortText: '已下班',
     };
   }
 
@@ -118,5 +234,6 @@ export function getOffworkStatus(timeStr) {
     isDone: false,
     justReached: false,
     text: h > 0 ? `距下班还有 ${h}小时${m}分` : `距下班还有 ${m} 分钟♪`,
+    shortText: h > 0 ? `剩${h}h${m}m` : `剩${m}分`,
   };
 }

@@ -2,11 +2,21 @@ import './styles.css';
 import { ChiikawaRenderer } from './pet/ChiikawaRenderer.js';
 import { getOrDrawDailyFortune } from './pet/fortunes.js';
 import {
+  addTodayTodo,
+  deleteTodayTodo,
   getDiarySummary,
   getOffworkStatus,
+  loadTodayTodos,
   recordDiaryEvent,
+  toggleTodayTodo,
   touchDiaryToday,
 } from './pet/diary.js';
+import {
+  APP_VERSION,
+  detectStartupExperience,
+  getLatestRelease,
+  markCurrentVersionSeen,
+} from './pet/releases.js';
 import { PetAudio } from './pet/audio.js';
 import { createDesktopBridge } from './desktopBridge.js';
 
@@ -16,6 +26,18 @@ if (isDesktop) {
   document.documentElement.classList.add('is-desktop');
   document.body.classList.add('is-desktop');
 }
+
+const isPanelView =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('view') === 'panel';
+
+if (isPanelView) {
+  import('./panelView.js').then((m) => m.initPanelView(desktop));
+} else {
+  initPetApp();
+}
+
+function initPetApp() {
 
 // Persistent local preferences (hydrated with Rust config on Tauri launch)
 const PREFS_KEY = 'chiikawa-classic-pet-v2';
@@ -46,10 +68,16 @@ const fortuneRank = document.getElementById('fortune-rank');
 const fortuneStamp = document.getElementById('fortune-stamp');
 const fortuneTitle = document.getElementById('fortune-title');
 const fortuneDesc = document.getElementById('fortune-desc');
+const fortuneTip = document.getElementById('fortune-tip');
 const btnFortuneClose = document.getElementById('btn-fortune-close');
 const btnFortuneRedraw = document.getElementById('btn-fortune-redraw');
 
 const diaryCard = document.getElementById('diary-card');
+const tabDiaryStats = document.getElementById('tab-diary-stats');
+const tabDiaryTodos = document.getElementById('tab-diary-todos');
+const todoCountBadge = document.getElementById('todo-count-badge');
+const diaryPaneStats = document.getElementById('diary-pane-stats');
+const diaryPaneTodos = document.getElementById('diary-pane-todos');
 const diaryTopTitle = document.getElementById('diary-top-title');
 const dsDays = document.getElementById('ds-days');
 const dsPets = document.getElementById('ds-pets');
@@ -57,7 +85,19 @@ const dsTreats = document.getElementById('ds-treats');
 const dsWork = document.getElementById('ds-work');
 const diaryOffwork = document.getElementById('diary-offwork');
 const diaryBadges = document.getElementById('diary-badges');
+const diaryBadgeHint = document.getElementById('diary-badge-hint');
 const btnDiaryClose = document.getElementById('btn-diary-close');
+
+const todoListEl = document.getElementById('todo-list');
+const todoForm = document.getElementById('todo-form');
+const todoInput = document.getElementById('todo-input');
+const todoFullHint = document.getElementById('todo-full-hint');
+
+const decideCard = document.getElementById('decide-card');
+const btnDecideClose = document.getElementById('btn-decide-close');
+const decideInput = document.getElementById('decide-input');
+const decideResult = document.getElementById('decide-result');
+const btnDecideSpin = document.getElementById('btn-decide-spin');
 
 const offworkCard = document.getElementById('offwork-card');
 const offworkInput = document.getElementById('offwork-input');
@@ -101,6 +141,8 @@ const toolsFocusIdle = document.getElementById('tools-focus-idle');
 const toolsFocusRunning = document.getElementById('tools-focus-running');
 const btnToolsPause = document.getElementById('btn-tools-pause');
 const btnToolsStop = document.getElementById('btn-tools-stop');
+const btnToolsAmbience = document.getElementById('btn-tools-ambience');
+const badgeToolsAmbience = document.getElementById('badge-tools-ambience');
 const btnToolsWater = document.getElementById('btn-tools-water');
 const badgeToolsWater = document.getElementById('badge-tools-water');
 const btnToolsOffwork = document.getElementById('btn-tools-offwork');
@@ -115,6 +157,24 @@ const lblPrefSound = document.getElementById('lbl-pref-sound');
 const btnPrefPower = document.getElementById('btn-pref-power');
 const lblPrefPower = document.getElementById('lbl-pref-power');
 const btnPrefGuide = document.getElementById('btn-pref-guide');
+const btnPrefVersion = document.getElementById('btn-pref-version');
+const btnPrefSize = document.getElementById('btn-pref-size');
+const badgePrefSize = document.getElementById('badge-pref-size');
+
+const whatsnewCard = document.getElementById('whatsnew-card');
+const wnBadge = document.getElementById('wn-badge');
+const wnSub = document.getElementById('wn-sub');
+const wnPageTitle = document.getElementById('wn-page-title');
+const wnList = document.getElementById('wn-list');
+const wnTryRow = document.getElementById('wn-try-row');
+const wnDots = document.getElementById('wn-dots');
+const btnWnClose = document.getElementById('btn-wn-close');
+const btnWnPrev = document.getElementById('btn-wn-prev');
+const btnWnNext = document.getElementById('btn-wn-next');
+
+if (btnPrefVersion) {
+  btnPrefVersion.textContent = `v${APP_VERSION} ✨`;
+}
 
 const renderer = new ChiikawaRenderer(canvasEl);
 const audio = new PetAudio(); // Default MUTED on fresh install!
@@ -135,9 +195,12 @@ const state = {
   powerSave: Boolean(prefs.powerSave),
   waterReminder: Boolean(prefs.waterReminder),
   offworkTime: prefs.offworkTime || null,
+  sizeKey: prefs.sizeKey || 'medium',
   isDragging: false,
   guideTarget: null, // 'head' | 'belly' | null
   weeds: [], // active grass tufts for "🌿 一起拔草解压"
+  pullLean: 0, // temporary lean toward weed being tugged (-1..1)
+  cameo: null, // active visiting friend: { who: 'hachiware'|'usagi', elapsed, duration }
   treat: 'cake',
   eatQuiet: false, // true = silent automatic snacking; false = user-fed lively munching
   isLateNight: false,
@@ -161,6 +224,41 @@ function markActivePlay() {
 let focusRemainingSec = 0;
 let focusPaused = false;
 let focusInterval = null;
+let lastWaterRemindMs = Date.now();
+let activeExternalCard = ''; // '' | 'fortune' | 'diary' | 'decide' | 'offwork'
+
+const SIZE_LABELS = {
+  small: '迷你 (小)',
+  medium: '经典 (中)',
+  large: '大号 (大)',
+};
+
+const AMBIENCE_LABELS = {
+  off: '关',
+  rain: '🌧️ 细雨',
+  fire: '🔥 壁炉',
+};
+
+function trackDiary(field, amount = 1) {
+  const { newlyUnlocked } = recordDiaryEvent(field, amount);
+  if (newlyUnlocked && newlyUnlocked.length > 0) {
+    const badge = newlyUnlocked[0];
+    setTimeout(() => {
+      if (isGuideActive()) return;
+      renderer.spawnBurst('sparkle', 7, 0, -106);
+      renderer.spawnBurst('heart', 4, 0, -98);
+      audio.playBadgeFanfare();
+      say(`🏆 解锁徽章：${badge.label}！`, 2600);
+    }, 650);
+  }
+}
+
+function getWaterRemainingLabel() {
+  if (!state.waterReminder) return '关';
+  const remainMs = Math.max(0, 45 * 60 * 1000 - (Date.now() - lastWaterRemindMs));
+  const mins = Math.max(1, Math.ceil(remainMs / 60000));
+  return `${mins}分后`;
+}
 
 function syncDockStateUI() {
   // Dock button open/active/dot indicators
@@ -168,24 +266,36 @@ function syncDockStateUI() {
   btnDockTreat.classList.toggle('is-open', !treatMenu.classList.contains('hidden'));
   btnDockTools.classList.toggle('is-open', !toolsMenu.classList.contains('hidden'));
   btnDockTools.classList.toggle('is-active', focusRemainingSec > 0);
-  btnDockTools.classList.toggle('has-dot', Boolean(state.waterReminder || state.offworkTime));
-  btnDockDiary.classList.toggle('is-open', !diaryCard.classList.contains('hidden'));
+  const ambMode = audio.getAmbience();
+  btnDockTools.classList.toggle(
+    'has-dot',
+    Boolean(state.waterReminder || state.offworkTime || ambMode !== 'off')
+  );
+  btnDockDiary.classList.toggle(
+    'is-open',
+    activeExternalCard === 'diary' || !diaryCard.classList.contains('hidden')
+  );
   btnDockPrefs.classList.toggle('is-open', !prefsMenu.classList.contains('hidden'));
   btnDockPrefs.classList.toggle('has-dot', Boolean(state.powerSave));
 
-  // Tools popover: Focus running vs idle + Water / Off-work status badges
+  // Tools popover: Focus running vs idle + Ambience + Live Water / Off-work countdown pills
   const focusing = focusRemainingSec > 0;
   toolsFocusIdle.classList.toggle('hidden', focusing);
   toolsFocusRunning.classList.toggle('hidden', !focusing);
   if (focusing) {
     btnToolsPause.textContent = focusPaused ? '▶ 继续专注' : '⏸ 暂停专注';
   }
-  btnToolsWater.classList.toggle('is-on', state.waterReminder);
-  badgeToolsWater.textContent = state.waterReminder ? '已开' : '关';
-  btnToolsOffwork.classList.toggle('is-on', Boolean(state.offworkTime));
-  badgeToolsOffwork.textContent = state.offworkTime || '未设';
+  btnToolsAmbience.classList.toggle('is-on', ambMode !== 'off');
+  badgeToolsAmbience.textContent = AMBIENCE_LABELS[ambMode] || '关';
 
-  // Prefs popover: Roam / Sound / Power-save switches
+  btnToolsWater.classList.toggle('is-on', state.waterReminder);
+  badgeToolsWater.textContent = getWaterRemainingLabel();
+
+  const ow = getOffworkStatus(state.offworkTime);
+  btnToolsOffwork.classList.toggle('is-on', Boolean(state.offworkTime));
+  badgeToolsOffwork.textContent = ow ? ow.shortText : '未设';
+
+  // Prefs popover: Roam / Sound / Power-save / Size switches
   const roamOn = state.roamEnabled && !state.powerSave;
   btnPrefRoam.classList.toggle('is-on', roamOn);
   iconPrefRoam.textContent = state.roamEnabled ? '🐾' : '🏠';
@@ -198,6 +308,9 @@ function syncDockStateUI() {
 
   btnPrefPower.classList.toggle('is-on', state.powerSave);
   lblPrefPower.textContent = state.powerSave ? '省电中' : '省电休眠';
+
+  badgePrefSize.textContent = SIZE_LABELS[state.sizeKey] || SIZE_LABELS.medium;
+  stageEl.classList.toggle('is-size-small', state.sizeKey === 'small');
 }
 
 if (prefs.soundEnabled === true) {
@@ -211,6 +324,7 @@ desktop.getInitialConfig().then((cfg) => {
   state.powerSave = Boolean(cfg.power_save);
   state.waterReminder = Boolean(cfg.water_reminder);
   state.offworkTime = cfg.offwork_time || null;
+  state.sizeKey = cfg.size_key || 'medium';
   audio.setEnabled(Boolean(cfg.sound_enabled));
   syncDockStateUI();
   if (state.powerSave) {
@@ -555,6 +669,7 @@ function finishOnboarding(celebrate = true) {
   } catch {
     // ignore
   }
+  markCurrentVersionSeen();
   updateOverlayLock();
 
   if (celebrate) {
@@ -614,16 +729,18 @@ function startWeedingGame() {
     { x: 74, y: -2, scale: 0.95 },
     { x: -64, y: -26, scale: 0.85 },
   ];
+  const luckyIndex = Math.random() < 0.25 ? Math.floor(Math.random() * spots.length) : -1;
   state.weeds = spots.map((s, idx) => ({
     id: idx,
     x: s.x,
     y: s.y,
     scale: s.scale,
     swayPhase: idx * 1.4,
+    isLucky: idx === luckyIndex,
     pulled: false,
   }));
 
-  weedProgressEl.textContent = '🌿 点小草拔掉它 (0/5)';
+  weedProgressEl.textContent = luckyIndex >= 0 ? '🍀 藏着稀有四叶草！ (0/5)' : '🌿 点小草拔掉它 (0/5)';
   weedPill.classList.remove('hidden');
   stageEl.classList.add('is-weeding');
   setMode('idle', 999, null);
@@ -633,12 +750,13 @@ function startWeedingGame() {
 function stopWeedingGame(completed) {
   if (!state.weeds.length && weedPill.classList.contains('hidden')) return;
   state.weeds = [];
+  state.pullLean = 0;
   weedPill.classList.add('hidden');
   stageEl.classList.remove('is-weeding');
   updateOverlayLock();
 
   if (completed) {
-    recordDiaryEvent('weedsPulled', 5);
+    trackDiary('weedsPulled', 5);
     setMode('celebrate', 4.6, '🌿 除草完成！赚到报酬啦♪');
     renderer.spawnBurst('sparkle', 7, 0, -104);
     renderer.spawnBurst('heart', 5, 0, -96);
@@ -660,18 +778,28 @@ function pullWeedById(weedId) {
 
   markActivePlay();
   target.pulled = true;
-  state.facing = target.x >= 0 ? 1 : -1;
+  const dir = target.x >= 0 ? 1 : -1;
+  state.facing = dir;
+  state.pullLean = dir;
   triggerSquish(0.95);
   renderer.spawnBurst('leaf', 5, target.x, target.y - 12);
-  renderer.spawnBurst('sparkle', 3, target.x, target.y - 18);
-  audio.playMunch();
+  renderer.spawnBurst('sparkle', target.isLucky ? 8 : 3, target.x, target.y - 18);
+
+  if (target.isLucky) {
+    renderer.spawnBurst('heart', 4, target.x, target.y - 22);
+    audio.playHappyChime();
+    trackDiary('luckyClovers', 1);
+    say('🍀 哇!! 拔到稀有四叶草啦♪', 2200);
+  } else {
+    audio.playMunch();
+  }
 
   const pulledCount = state.weeds.filter((w) => w.pulled).length;
   weedProgressEl.textContent = `🌿 点小草拔掉它 (${pulledCount}/5)`;
   setMode('happy', 1.2, null);
 
   if (pulledCount >= state.weeds.length) {
-    setTimeout(() => stopWeedingGame(true), 280);
+    setTimeout(() => stopWeedingGame(true), 320);
   }
 }
 
@@ -720,7 +848,7 @@ function isPointOnHead(clientX, clientY) {
 
 function rewardHeadPet(isStroke = false) {
   markActivePlay();
-  recordDiaryEvent('pets', 1);
+  trackDiary('pets', 1);
   const now = performance.now();
   const wasCrying = state.mode === 'cry';
   pokeCount = 0;
@@ -791,6 +919,9 @@ function triggerDoubleClickSurprise() {
       setMode('brave', 4.0, '哼哼！粉色讨伐棒♪');
       renderer.spawnBurst('sparkle', 5, state.facing * 24, -64);
       audio.playBraveSqueak();
+    },
+    () => {
+      triggerFriendCameo();
     },
   ];
   surprises[Math.floor(Math.random() * surprises.length)]();
@@ -1027,17 +1158,49 @@ desktop.onEdgeTurn((dir) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// OVERLAYS, DIARY, OFF-WORK REMINDER, WATER REMINDER & UPGRADED POMODORO
+// ZERO-FLASH OVERLAYS:
+// - 4 compact quick-dock popovers pop right above the 5-button dock (zero resize!)
+// - 4 rich feature cards open in the dedicated transparent `panel` window beside Chiikawa!
 // ─────────────────────────────────────────────────────────────────────────────
-function closeAllCards() {
+
+function hideLocalCardsAndPopovers() {
   playMenu.classList.add('hidden');
   treatMenu.classList.add('hidden');
   toolsMenu.classList.add('hidden');
   prefsMenu.classList.add('hidden');
   fortuneCard.classList.add('hidden');
   diaryCard.classList.add('hidden');
+  decideCard.classList.add('hidden');
   offworkCard.classList.add('hidden');
+  whatsnewCard.classList.add('hidden');
+  stageEl.classList.remove('side-left', 'side-right');
+}
+
+function openExternalOrFallbackCard(cardName, localEl, data = {}) {
+  hideLocalCardsAndPopovers();
   setVirtualHovered(null);
+
+  if (isDesktop) {
+    activeExternalCard = cardName;
+    syncDockStateUI();
+    updateOverlayLock();
+    desktop.openCardPanel(cardName, data);
+  } else {
+    activeExternalCard = '';
+    stageEl.classList.add('side-left');
+    localEl.classList.remove('hidden');
+    syncDockStateUI();
+    updateOverlayLock();
+  }
+}
+
+function closeAllCards(closeExternal = true) {
+  hideLocalCardsAndPopovers();
+  setVirtualHovered(null);
+  if (closeExternal && activeExternalCard) {
+    activeExternalCard = '';
+    desktop.closeCardPanel();
+  }
   syncDockStateUI();
   updateOverlayLock();
 }
@@ -1055,7 +1218,9 @@ function hasBlockingCard() {
   return (
     !fortuneCard.classList.contains('hidden') ||
     !diaryCard.classList.contains('hidden') ||
-    !offworkCard.classList.contains('hidden')
+    !decideCard.classList.contains('hidden') ||
+    !offworkCard.classList.contains('hidden') ||
+    !whatsnewCard.classList.contains('hidden')
   );
 }
 
@@ -1067,14 +1232,66 @@ function updateOverlayLock() {
   const cardOpen = hasBlockingCard();
   const open = hasOpenOverlay();
   stageEl.classList.toggle('has-card', cardOpen);
-  if (isGuideActive()) {
-    guideCard.classList.toggle('hidden', cardOpen);
-  }
   desktop.setOverlayOpen(open);
   if (open && !isGuideActive() && state.weeds.length === 0) {
     stageEl.classList.add('show-dock');
   }
 }
+
+desktop.onPanelClosed(() => {
+  if (activeExternalCard) {
+    activeExternalCard = '';
+    syncDockStateUI();
+  }
+});
+
+desktop.onPanelAction((action) => {
+  if (!action || !action.type) return;
+  markActivePlay();
+  if (action.type === 'decide-start') {
+    setMode('brave', 2.8, null);
+    audio.playBraveSqueak();
+  } else if (action.type === 'decide-win') {
+    const winner = String(action.winner || '');
+    setMode('celebrate', 3.6, winner ? `嗯！就选「${winner}」♪` : '嗯！决定好啦♪');
+    renderer.spawnBurst('sparkle', 6, 0, -104);
+    renderer.spawnBurst('heart', 4, 0, -96);
+    audio.playHappyChime();
+  } else if (action.type === 'fortune-redraw') {
+    trackDiary('fortunes', 1);
+    setMode('celebrate', 4.2, null);
+    renderer.spawnBurst('sparkle', 7, 0, -104);
+    renderer.spawnBurst('heart', 3, 0, -96);
+    audio.playHappyChime();
+  } else if (action.type === 'todo-done') {
+    trackDiary('todosDone', 1);
+    setMode('celebrate', 3.4, '🎉 好厉害！搞定一件♪');
+    renderer.spawnBurst('sparkle', 6, 0, -104);
+    renderer.spawnBurst('heart', 4, 0, -96);
+    audio.playHappyChime();
+  } else if (action.type === 'offwork-saved') {
+    saveOffworkTime(action.time || null);
+  } else if (action.type === 'whatsnew-try-ramen') {
+    state.treat = 'ramen';
+    state.eatQuiet = false;
+    setMode('eat', 5.8, '吸溜吸溜…专属郎拉面立绘♪');
+    renderer.spawnBurst('heart', 4, 0, -96);
+    audio.playMunch();
+  } else if (action.type === 'whatsnew-try-cameo') {
+    triggerFriendCameo(null, false);
+  } else if (action.type === 'whatsnew-try-rain') {
+    const next = audio.getAmbience() === 'rain' ? 'off' : 'rain';
+    audio.setAmbience(next);
+    syncDockStateUI();
+    say(next === 'rain' ? '🌧️ 正在播放轻柔细雨白噪音♪' : '已关闭细雨白噪音', 1800);
+  } else if (action.type === 'whatsnew-done') {
+    markCurrentVersionSeen();
+    setMode('celebrate', 3.6, `v${APP_VERSION} 升级完成，请多关照♪`);
+    renderer.spawnBurst('sparkle', 7, 0, -104);
+    renderer.spawnBurst('heart', 5, 0, -96);
+    audio.playHappyChime();
+  }
+});
 
 let lastVirtualCursor = null;
 let virtualHoveredBtn = null;
@@ -1087,6 +1304,9 @@ function setVirtualHovered(el) {
   virtualHoveredBtn = el || null;
   if (virtualHoveredBtn) {
     virtualHoveredBtn.classList.add('is-hovered');
+    if (virtualHoveredBtn.classList.contains('d-badge') && virtualHoveredBtn.dataset.progress) {
+      diaryBadgeHint.textContent = virtualHoveredBtn.dataset.progress;
+    }
   }
 }
 
@@ -1198,9 +1418,43 @@ function triggerBravePose(line = '呀——!! 粉色讨伐棒出击!') {
   audio.playBraveSqueak();
 }
 
+let lastCameoWho = 'usagi';
+function triggerFriendCameo(forcedWho = null, shouldCloseCards = true) {
+  markActivePlay();
+  if (state.powerSave) setPowerSave(false);
+  if (shouldCloseCards) closeAllCards();
+  stopWeedingGame(false);
+
+  const who =
+    forcedWho === 'hachiware' || forcedWho === 'usagi'
+      ? forcedWho
+      : lastCameoWho === 'hachiware'
+        ? 'usagi'
+        : 'hachiware';
+  lastCameoWho = who;
+
+  state.cameo = {
+    who,
+    elapsed: 0,
+    duration: who === 'hachiware' ? 5.2 : 4.6,
+  };
+  trackDiary('cameos', 1);
+  if (who === 'hachiware') {
+    setMode('happy', 5.2, '📸 小八来贴贴合照啦♪');
+    renderer.spawnBurst('heart', 4, 16, -98);
+    renderer.spawnBurst('sparkle', 5, 22, -96);
+  } else {
+    setMode('celebrate', 4.6, '🍮 乌萨奇：呀哈!! 送布丁♪');
+    renderer.spawnBurst('sparkle', 7, 26, -104);
+    renderer.spawnBurst('heart', 4, 20, -96);
+  }
+  audio.playCameoPop();
+  wakeRenderLoop();
+}
+
 function feedTreat(treatKey) {
   markActivePlay();
-  recordDiaryEvent('treats', 1);
+  trackDiary('treats', 1);
   const labels = {
     cake: '草莓奶油蛋糕♪ 嚼嚼…',
     gingerbread: '脆脆姜饼人♪ 嗯！',
@@ -1217,16 +1471,20 @@ function feedTreat(treatKey) {
 
 function openDailyFortune(forceRedraw = false) {
   markActivePlay();
-  recordDiaryEvent('fortunes', 1);
-  closeAllCards();
+  trackDiary('fortunes', 1);
 
   const f = getOrDrawDailyFortune(forceRedraw);
   fortuneRank.textContent = f.rank;
   fortuneStamp.textContent = f.stamp;
   fortuneTitle.textContent = f.title;
   fortuneDesc.textContent = f.desc;
-  fortuneCard.classList.remove('hidden');
-  updateOverlayLock();
+  fortuneTip.textContent = f.tip || '今日宜：摸摸吉伊保持好心情';
+  openExternalOrFallbackCard('fortune', fortuneCard, { fortune: f });
+  if (!isDesktop && forceRedraw) {
+    fortuneCard.classList.remove('is-shaking');
+    void fortuneCard.offsetWidth;
+    fortuneCard.classList.add('is-shaking');
+  }
 
   setMode('celebrate', 4.2, null);
   renderer.spawnBurst('sparkle', 7, 0, -104);
@@ -1234,9 +1492,42 @@ function openDailyFortune(forceRedraw = false) {
   audio.playHappyChime();
 }
 
-function openDiaryCard() {
+let activeDiaryTab = 'stats';
+
+function switchDiaryTab(tab) {
+  activeDiaryTab = tab === 'todos' ? 'todos' : 'stats';
+  tabDiaryStats.classList.toggle('is-active', activeDiaryTab === 'stats');
+  tabDiaryTodos.classList.toggle('is-active', activeDiaryTab === 'todos');
+  diaryPaneStats.classList.toggle('hidden', activeDiaryTab !== 'stats');
+  diaryPaneTodos.classList.toggle('hidden', activeDiaryTab !== 'todos');
+}
+
+function renderTodoList(items = loadTodayTodos()) {
+  const doneCount = items.filter((i) => i.done).length;
+  todoCountBadge.textContent = items.length ? ` ${doneCount}/${items.length}` : '';
+
+  if (items.length === 0) {
+    todoListEl.innerHTML = '<div class="todo-empty">今天还没有小事，写 1–3 件吧♪</div>';
+  } else {
+    todoListEl.innerHTML = items
+      .map(
+        (item) => `
+        <div class="todo-item${item.done ? ' is-done' : ''}" data-id="${item.id}">
+          <button class="todo-check" type="button" title="标记完成">${item.done ? '✓' : ''}</button>
+          <span class="todo-text">${item.text.replace(/[<>&"]/g, '')}</span>
+          <button class="todo-del" type="button" title="删除">×</button>
+        </div>`
+      )
+      .join('');
+  }
+
+  const isFull = items.length >= 3;
+  todoForm.classList.toggle('hidden', isFull);
+  todoFullHint.classList.toggle('hidden', !isFull);
+}
+
+function openDiaryCard(initialTab = activeDiaryTab) {
   markActivePlay();
-  closeAllCards();
   const s = getDiarySummary();
   diaryTopTitle.textContent = s.topTitle;
   dsDays.textContent = `${s.days}天`;
@@ -1246,28 +1537,170 @@ function openDiaryCard() {
 
   const ow = getOffworkStatus(state.offworkTime);
   if (ow) {
-    diaryOffwork.textContent = `🌇 ${ow.text}`;
+    diaryOffwork.textContent = `🌇 ${ow.shortText}`;
     diaryOffwork.classList.remove('hidden');
   } else {
     diaryOffwork.classList.add('hidden');
   }
 
   diaryBadges.innerHTML = s.badges
-    .map((b) => `<span class="d-badge${b.unlocked ? '' : ' is-locked'}">${b.label}</span>`)
+    .map(
+      (b) =>
+        `<button class="d-badge${b.unlocked ? '' : ' is-locked'}" type="button" data-progress="${b.progress}">${b.label}</button>`
+    )
     .join('');
+  diaryBadgeHint.textContent = '轻点或悬停徽章查看解锁进度';
 
-  diaryCard.classList.remove('hidden');
-  syncDockStateUI();
-  updateOverlayLock();
+  renderTodoList();
+  switchDiaryTab(initialTab);
+  openExternalOrFallbackCard('diary', diaryCard, { offworkTime: state.offworkTime });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CHIIKAWA DECISION SPINNER (🎲 吉伊帮我做决定)
+// ─────────────────────────────────────────────────────────────────────────────
+const DECIDE_PRESETS = {
+  lunch: '拉面, 轻食沙拉, 盖饭, 饺子, 烤肉, 汉堡',
+  tea: '奶茶, 冰拿铁, 水果茶, 草莓蛋糕, 喝白水',
+  buy: '买它！, 再想两天, 先加购物车, 省钱忍住！',
+};
+const DECIDE_STORAGE_KEY = 'chiikawa-decide-custom-v1';
+let decideSpinTimer = null;
+let decideSpinning = false;
+
+function loadDecideCustom(preset) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DECIDE_STORAGE_KEY) || '{}');
+    if (saved[preset]) return saved[preset];
+  } catch {
+    // ignore
+  }
+  return DECIDE_PRESETS[preset] || DECIDE_PRESETS.lunch;
+}
+
+function saveDecideCustom(preset, val) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DECIDE_STORAGE_KEY) || '{}');
+    saved[preset] = val;
+    localStorage.setItem(DECIDE_STORAGE_KEY, JSON.stringify(saved));
+  } catch {
+    // ignore
+  }
+}
+
+let activeDecidePreset = 'lunch';
+
+function openDecideCard() {
+  markActivePlay();
+  decideInput.value = loadDecideCustom(activeDecidePreset);
+  decideResult.textContent = '点下面让吉伊帮你拍板♪';
+  decideResult.classList.remove('is-winner');
+  openExternalOrFallbackCard('decide', decideCard);
+}
+
+function spinDecision() {
+  if (decideSpinning) return;
+  const raw = decideInput.value.trim() || DECIDE_PRESETS[activeDecidePreset];
+  saveDecideCustom(activeDecidePreset, raw);
+  const options = raw
+    .split(/[,，、\s/]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (options.length === 0) return;
+
+  markActivePlay();
+  decideSpinning = true;
+  decideResult.classList.remove('is-winner');
+  setMode('brave', 2.8, null);
+  audio.playBraveSqueak();
+
+  const winner = options[Math.floor(Math.random() * options.length)];
+  const totalSteps = 12;
+  let step = 0;
+
+  const nextTick = () => {
+    step += 1;
+    if (step < totalSteps) {
+      const preview = options[(step + Math.floor(Math.random() * options.length)) % options.length];
+      decideResult.textContent = `⚔️ ${preview}…`;
+      const delay = 50 + step * 14;
+      decideSpinTimer = setTimeout(nextTick, delay);
+    } else {
+      decideSpinning = false;
+      decideResult.textContent = `✨ 就选「${winner}」啦！`;
+      decideResult.classList.add('is-winner');
+      setMode('celebrate', 3.6, `嗯！就选「${winner}」♪`);
+      renderer.spawnBurst('sparkle', 6, 0, -104);
+      renderer.spawnBurst('heart', 4, 0, -96);
+      audio.playHappyChime();
+    }
+  };
+  clearTimeout(decideSpinTimer);
+  nextTick();
 }
 
 function openOffworkCard() {
   markActivePlay();
-  closeAllCards();
   offworkInput.value = state.offworkTime || '18:00';
   refreshOffworkCardStatus();
-  offworkCard.classList.remove('hidden');
-  updateOverlayLock();
+  openExternalOrFallbackCard('offwork', offworkCard, { offworkTime: state.offworkTime });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VERSION UPGRADE "WHAT'S NEW" INTERACTIVE TOUR (v1.0.0 -> v1.1.0)
+// ─────────────────────────────────────────────────────────────────────────────
+let localWnPageIdx = 0;
+
+function renderLocalWhatsNew(fromVersion = null, pageIndex = 0) {
+  const rel = getLatestRelease();
+  localWnPageIdx = Math.max(0, Math.min(rel.pages.length - 1, pageIndex));
+  const page = rel.pages[localWnPageIdx];
+  wnBadge.textContent = `✨ ${rel.badge}`;
+  wnSub.textContent =
+    fromVersion && fromVersion !== APP_VERSION
+      ? `已从 v${fromVersion} 升级至 v${APP_VERSION}`
+      : `当前版本 v${APP_VERSION} · 新增玩法一览`;
+  wnPageTitle.textContent = page.title;
+  wnList.innerHTML = page.items
+    .map(
+      (it) => `
+      <div class="wn-item">
+        <span class="wn-icon">${it.icon}</span>
+        <div class="wn-body">
+          <div class="wn-name">${it.name}</div>
+          <div class="wn-desc">${it.desc}</div>
+        </div>
+      </div>`
+    )
+    .join('');
+  wnTryRow.innerHTML = page.actions
+    .map(
+      (act) =>
+        `<button class="wn-try-btn" type="button" data-action="${act.type}">${act.label}</button>`
+    )
+    .join('');
+  wnDots.innerHTML = rel.pages
+    .map(
+      (_, i) =>
+        `<span class="g-dot${i === localWnPageIdx ? ' is-active' : i < localWnPageIdx ? ' is-done' : ''}"></span>`
+    )
+    .join('');
+  btnWnPrev.classList.toggle('hidden', localWnPageIdx === 0);
+  btnWnNext.textContent = localWnPageIdx === rel.pages.length - 1 ? '开始体验 ♪' : '下一页 →';
+}
+
+function openWhatsNewTour(fromVersion = null) {
+  markActivePlay();
+  if (state.powerSave) setPowerSave(false);
+  if (isGuideActive()) finishOnboarding(false);
+  stopWeedingGame(false);
+  if (!isDesktop) {
+    renderLocalWhatsNew(fromVersion, 0);
+  }
+  openExternalOrFallbackCard('whatsnew', whatsnewCard, {
+    fromVersion,
+    offworkTime: state.offworkTime,
+  });
 }
 
 function refreshOffworkCardStatus() {
@@ -1306,9 +1739,14 @@ function setWaterReminder(enabled) {
   say(state.waterReminder ? '💧 已开启45分钟喝水护眼提醒' : '已关闭喝水提醒', 1800);
 }
 
-// Gentle low-CPU reminder ticker (checks once every 30s — 0% CPU!)
-let lastWaterRemindMs = Date.now();
+// Gentle low-CPU reminder + midnight auto-checkin ticker (checks once every 30s — 0% CPU!)
 setInterval(() => {
+  // Auto-checkin across midnight so overnight sessions never miss a companion day!
+  touchDiaryToday();
+  if (!toolsMenu.classList.contains('hidden')) {
+    syncDockStateUI();
+  }
+
   if (state.powerSave || isGuideActive() || state.weeds.length > 0) return;
   const nowMs = Date.now();
 
@@ -1425,7 +1863,7 @@ function stopFocusPomodoro(completed) {
   desktop.syncState({ focus_active: false });
   if (completed) {
     markActivePlay();
-    recordDiaryEvent('focusSessions', 1);
+    trackDiary('focusSessions', 1);
     setMode('celebrate', 5.2, '打工完成！辛苦啦♪');
     renderer.spawnBurst('sparkle', 8, 0, -104);
     renderer.spawnBurst('heart', 5, 0, -96);
@@ -1476,7 +1914,7 @@ btnDockTools.addEventListener('click', () => {
   }
 });
 btnDockDiary.addEventListener('click', () => {
-  if (!diaryCard.classList.contains('hidden')) {
+  if (activeExternalCard === 'diary' || !diaryCard.classList.contains('hidden')) {
     closeAllCards();
   } else {
     openDiaryCard();
@@ -1489,6 +1927,8 @@ playMenu.querySelectorAll('[data-play]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const act = btn.dataset.play;
     if (act === 'weed') startWeedingGame();
+    else if (act === 'cameo') triggerFriendCameo();
+    else if (act === 'decide') openDecideCard();
     else if (act === 'brave') triggerBravePose();
     else if (act === 'fortune') openDailyFortune(false);
     else if (act === 'pochette') triggerPose('pochette');
@@ -1503,7 +1943,7 @@ treatMenu.querySelectorAll('[data-treat]').forEach((btn) => {
   btn.addEventListener('click', () => feedTreat(btn.dataset.treat));
 });
 
-// ⏱ Tools Popover (Focus 15/25/45 + Water Reminder + Off-Work Countdown)
+// ⏱ Tools Popover (Focus 15/25/45 + Ambience + Water Reminder + Off-Work Countdown)
 toolsFocusIdle.querySelectorAll('.focus-opt').forEach((btn) => {
   btn.addEventListener('click', () => startFocusPomodoro(Number(btn.dataset.min) || 25));
 });
@@ -1515,22 +1955,161 @@ btnToolsStop.addEventListener('click', () => {
   if (focusRemainingSec > 0) stopFocusPomodoro(false);
   closeAllCards();
 });
+btnToolsAmbience.addEventListener('click', () => {
+  markActivePlay();
+  const next = audio.cycleAmbience();
+  syncDockStateUI();
+  const msg =
+    next === 'rain'
+      ? '🌧️ 已开启轻柔细雨白噪音'
+      : next === 'fire'
+        ? '🔥 已开启暖壁炉白噪音'
+        : '已关闭专注白噪音';
+  say(msg, 1700);
+});
 btnToolsWater.addEventListener('click', () => {
   markActivePlay();
   setWaterReminder(!state.waterReminder);
 });
 btnToolsOffwork.addEventListener('click', () => openOffworkCard());
 
-// ⚙️ Prefs Popover (Roam / Sound / Power-Save / Guide)
+// ⚙️ Prefs Popover (Roam / Sound / Power-Save / Guide / Size Cycle)
 btnPrefRoam.addEventListener('click', () => toggleRoam());
 btnPrefSound.addEventListener('click', () => toggleSound());
 btnPrefPower.addEventListener('click', () => setPowerSave(!state.powerSave));
 btnPrefGuide.addEventListener('click', () => startOnboarding());
+btnPrefVersion.addEventListener('click', () => openWhatsNewTour(null));
+btnPrefSize.addEventListener('click', async () => {
+  markActivePlay();
+  // Collapse side panel cleanly first so the window resizes cleanly to the new base preset
+  closeAllCards();
+  const next = await desktop.cycleSizePreset();
+  if (next) {
+    state.sizeKey = next;
+  } else {
+    const order = ['small', 'medium', 'large'];
+    state.sizeKey = order[(order.indexOf(state.sizeKey) + 1) % order.length];
+  }
+  savePrefs({ sizeKey: state.sizeKey });
+  syncDockStateUI();
+  say(`📐 已切换为${SIZE_LABELS[state.sizeKey] || '经典'}`, 1400);
+});
+
+// 📓 Diary Tabs, Badge Progress & Daily 3-Item Todos
+tabDiaryStats.addEventListener('click', () => switchDiaryTab('stats'));
+tabDiaryTodos.addEventListener('click', () => {
+  switchDiaryTab('todos');
+  renderTodoList();
+});
+diaryBadges.addEventListener('mouseover', (e) => {
+  const b = e.target.closest('.d-badge');
+  if (b && b.dataset.progress) diaryBadgeHint.textContent = b.dataset.progress;
+});
+diaryBadges.addEventListener('click', (e) => {
+  const b = e.target.closest('.d-badge');
+  if (b && b.dataset.progress) diaryBadgeHint.textContent = b.dataset.progress;
+});
+todoForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const { items, added } = addTodayTodo(todoInput.value);
+  if (added) {
+    todoInput.value = '';
+    renderTodoList(items);
+  }
+});
+todoListEl.addEventListener('click', (e) => {
+  const row = e.target.closest('.todo-item');
+  if (!row) return;
+  const id = row.dataset.id;
+  if (e.target.closest('.todo-del')) {
+    renderTodoList(deleteTodayTodo(id));
+    return;
+  }
+  if (e.target.closest('.todo-check') || e.target.closest('.todo-text')) {
+    const { items, completedNow } = toggleTodayTodo(id);
+    renderTodoList(items);
+    if (completedNow) {
+      markActivePlay();
+      trackDiary('todosDone', 1);
+      setMode('celebrate', 3.4, '🎉 好厉害！搞定一件♪');
+      renderer.spawnBurst('sparkle', 6, 0, -104);
+      renderer.spawnBurst('heart', 4, 0, -96);
+      audio.playHappyChime();
+    }
+  }
+});
+
+// 🎲 Decision Spinner Listeners
+decideCard.querySelectorAll('.dec-preset').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeDecidePreset = btn.dataset.preset || 'lunch';
+    decideCard.querySelectorAll('.dec-preset').forEach((b) =>
+      b.classList.toggle('is-active', b === btn)
+    );
+    decideInput.value = loadDecideCustom(activeDecidePreset);
+    decideResult.textContent = '点下面让吉伊帮你拍板♪';
+    decideResult.classList.remove('is-winner');
+  });
+});
+btnDecideSpin.addEventListener('click', () => spinDecision());
+bindFastTap(btnDecideClose, () => {
+  clearTimeout(decideSpinTimer);
+  decideSpinning = false;
+  closeAllCards();
+});
 
 btnFortuneRedraw.addEventListener('click', () => openDailyFortune(true));
 bindFastTap(btnFortuneClose, () => closeAllCards());
 bindFastTap(btnDiaryClose, () => closeAllCards());
 bindFastTap(btnOffworkClose, () => closeAllCards());
+bindFastTap(btnWnClose, () => {
+  markCurrentVersionSeen();
+  closeAllCards();
+});
+btnWnPrev.addEventListener('click', () => {
+  if (localWnPageIdx > 0) renderLocalWhatsNew(null, localWnPageIdx - 1);
+});
+btnWnNext.addEventListener('click', () => {
+  const rel = getLatestRelease();
+  if (localWnPageIdx < rel.pages.length - 1) {
+    renderLocalWhatsNew(null, localWnPageIdx + 1);
+  } else {
+    markCurrentVersionSeen();
+    closeAllCards();
+    setMode('celebrate', 3.6, `v${APP_VERSION} 升级完成，请多关照♪`);
+    renderer.spawnBurst('sparkle', 7, 0, -104);
+    renderer.spawnBurst('heart', 5, 0, -96);
+    audio.playHappyChime();
+  }
+});
+wnTryRow.addEventListener('click', (e) => {
+  const btn = e.target.closest('.wn-try-btn');
+  if (!btn) return;
+  const type = btn.dataset.action;
+  if (type === 'whatsnew-try-ramen') {
+    state.treat = 'ramen';
+    state.eatQuiet = false;
+    setMode('eat', 5.8, '吸溜吸溜…专属郎拉面立绘♪');
+    renderer.spawnBurst('heart', 4, 0, -96);
+    audio.playMunch();
+  } else if (type === 'whatsnew-try-cameo') {
+    triggerFriendCameo(null, false);
+  } else if (type === 'whatsnew-try-rain') {
+    const next = audio.getAmbience() === 'rain' ? 'off' : 'rain';
+    audio.setAmbience(next);
+    syncDockStateUI();
+    say(next === 'rain' ? '🌧️ 正在播放轻柔细雨白噪音♪' : '已关闭细雨白噪音', 1800);
+  } else if (type === 'whatsnew-open-decide') {
+    markCurrentVersionSeen();
+    openDecideCard();
+  } else if (type === 'whatsnew-open-todos') {
+    markCurrentVersionSeen();
+    openDiaryCard('todos');
+  } else if (type === 'whatsnew-open-fortune') {
+    markCurrentVersionSeen();
+    openDailyFortune(false);
+  }
+});
 
 offworkCard.querySelectorAll('.ow-preset').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1571,6 +2150,20 @@ desktop.onCommand((cmd, payload) => {
     case 'weed-game':
       startWeedingGame();
       break;
+    case 'cameo':
+      triggerFriendCameo();
+      break;
+    case 'decide':
+      openDecideCard();
+      break;
+    case 'size-changed':
+      hideLocalCardsAndPopovers();
+      activeExternalCard = '';
+      state.sizeKey = String(payload || 'medium');
+      savePrefs({ sizeKey: state.sizeKey });
+      syncDockStateUI();
+      updateOverlayLock();
+      break;
     case 'fortune':
       openDailyFortune(false);
       break;
@@ -1597,6 +2190,9 @@ desktop.onCommand((cmd, payload) => {
       break;
     case 'focus':
       startFocusPomodoro(Number(payload) || 25);
+      break;
+    case 'whats-new':
+      openWhatsNewTour(null);
       break;
     case 'guide':
       startOnboarding();
@@ -1680,6 +2276,8 @@ function tick(now) {
   const isActive =
     !state.powerSave &&
     (Boolean(state.guideTarget) ||
+      Boolean(state.cameo) ||
+      Math.abs(state.pullLean) > 0.01 ||
       state.weeds.length > 0 ||
       renderer.isTransitioning() ||
       state.mode === 'walk' ||
@@ -1745,12 +2343,25 @@ function tick(now) {
     state.doubleBlinkPhase = 0;
   }
 
-  // Elastic squish decay
+  // Elastic squish & weeding pull-lean decay
   if (state.squish > 0.004) {
     state.squishPhase += dt * 24;
     state.squish *= Math.exp(-dt * 6.5);
   } else {
     state.squish = 0;
+  }
+  if (Math.abs(state.pullLean) > 0.01) {
+    state.pullLean *= Math.exp(-dt * 8.0);
+  } else {
+    state.pullLean = 0;
+  }
+
+  // Friend cameo timeline (Hachiware / Usagi)
+  if (state.cameo) {
+    state.cameo.elapsed += dt;
+    if (state.cameo.elapsed >= state.cameo.duration) {
+      state.cameo = null;
+    }
   }
 
   // Slow, unobtrusive circadian transitions
@@ -1782,12 +2393,20 @@ function tick(now) {
   }
 }
 
-// First-launch interactive onboarding once
+// Version-aware startup flow:
+// - Brand-new user -> full 5-step interactive onboarding
+// - Returning user upgrading from v1.0.0 -> interactive v1.1.0 What's New tour beside Chiikawa
+// - Already seen current version -> 100% quiet startup!
 try {
-  if (!localStorage.getItem(ONBOARDING_KEY)) {
+  const startup = detectStartupExperience();
+  if (startup.kind === 'onboarding') {
     setTimeout(() => {
       if (!state.powerSave) startOnboarding();
     }, 550);
+  } else if (startup.kind === 'upgrade') {
+    setTimeout(() => {
+      if (!state.powerSave) openWhatsNewTour(startup.fromVersion);
+    }, 650);
   }
 } catch {
   // ignore
@@ -1795,3 +2414,4 @@ try {
 
 cancelLoopHandles();
 loopRafId = requestAnimationFrame(tick);
+} // end initPetApp

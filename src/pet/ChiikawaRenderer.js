@@ -8,7 +8,12 @@ import braveUrl from '../assets/sprites/classic/brave.png';
 import sleepUrl from '../assets/sprites/classic/sleep.png';
 import studyUrl from '../assets/sprites/classic/study.png';
 import eatUrl from '../assets/sprites/classic/eat.png';
+import eatGingerbreadUrl from '../assets/sprites/classic/eat_gingerbread.png';
+import eatMilkUrl from '../assets/sprites/classic/eat_milk.png';
+import eatRamenUrl from '../assets/sprites/classic/eat_ramen.png';
 import pochetteUrl from '../assets/sprites/classic/pochette.png';
+import cameoHachiwareUrl from '../assets/sprites/classic/cameo_hachiware.png';
+import cameoUsagiUrl from '../assets/sprites/classic/cameo_usagi.png';
 
 /**
  * High-DPI 11-Frame Sprite-Driven Chiikawa Desktop Pet Renderer (Original Pure-White Skin).
@@ -37,6 +42,9 @@ export const SKINS = [
       sleep: sleepUrl,
       study: studyUrl,
       eat: eatUrl,
+      eat_gingerbread: eatGingerbreadUrl,
+      eat_milk: eatMilkUrl,
+      eat_ramen: eatRamenUrl,
       pochette: pochetteUrl,
     },
   },
@@ -61,6 +69,16 @@ export class ChiikawaRenderer {
     this._crossfade = 1;
 
     this._preloadSkin(SKINS[0]);
+    this.cameos = {};
+    for (const [k, url] of [
+      ['hachiware', cameoHachiwareUrl],
+      ['usagi', cameoUsagiUrl],
+    ]) {
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = url;
+      this.cameos[k] = im;
+    }
     this.resize();
   }
 
@@ -189,6 +207,9 @@ export class ChiikawaRenderer {
       case 'celebrate':
         return 'happy';
       case 'eat':
+        if (state.treat === 'gingerbread') return 'eat_gingerbread';
+        if (state.treat === 'milk') return 'eat_milk';
+        if (state.treat === 'ramen') return 'eat_ramen';
         return 'eat';
       case 'study':
       case 'pomodoro':
@@ -275,7 +296,7 @@ export class ChiikawaRenderer {
     } else if (state.mode === 'eat') {
       if (state.eatQuiet) {
         // Quiet automatic snacking ("自己默默吃东西"): zero vertical hopping,
-        // calm breathing with occasional gentle slow nibbles
+        // calm breathing with occasional gentle slow nibbles/sips
         const breath = Math.sin(t * 1.8) * 0.011;
         const cycle = t % 4.2;
         const nibble =
@@ -283,19 +304,25 @@ export class ChiikawaRenderer {
             ? Math.pow(Math.max(0, Math.sin((cycle / 1.15) * Math.PI * 2)), 1.8)
             : 0;
         tilt = Math.sin(t * 1.2) * 0.012;
-        sx = 1 + breath + nibble * 0.013;
-        sy = 1 - breath - nibble * 0.013;
+        sx = 1 + breath + nibble * 0.012;
+        sy = 1 - breath - nibble * 0.012;
+      } else if (state.treat === 'milk') {
+        // Cozy warm milk sipping: ultra-gentle sip tilt, zero hopping
+        const sip = Math.sin(t * 1.9);
+        tilt = sip * 0.024;
+        sx = 1 + sip * 0.014;
+        sy = 1 - sip * 0.014;
       } else {
-        // Active user-fed eating: organic 2-bite chew + content savoring pause (no frantic bounce!)
+        // Active user-fed cake / gingerbread / ramen: organic 2-bite chew/slurp + savoring pause
         const cycle = t % 2.4;
         const chew =
           cycle < 1.15
             ? Math.pow(Math.max(0, Math.sin((cycle / 1.15) * Math.PI * 2)), 1.6)
             : 0;
-        bodyY = -chew * 1.1;
+        bodyY = -chew * (state.treat === 'ramen' ? 0.9 : 1.1);
         tilt = Math.sin(t * 2.2) * 0.022;
-        sx = 1 + chew * 0.022;
-        sy = 1 - chew * 0.022;
+        sx = 1 + chew * 0.02;
+        sy = 1 - chew * 0.02;
       }
     } else if (state.mode === 'celebrate') {
       const jump = Math.abs(Math.sin(t * 8.8));
@@ -318,6 +345,24 @@ export class ChiikawaRenderer {
       const sq = Math.sin(state.squishPhase) * state.squish * 0.14;
       sx += sq;
       sy -= sq;
+    }
+
+    // Adorable leaning tug toward the weed being pulled
+    if (state.pullLean && Math.abs(state.pullLean) > 0.01) {
+      tilt += state.pullLean * 0.22;
+      bodyX += state.pullLean * 7;
+    }
+
+    // Make room gently on the left when a friend visits for a side-by-side cameo!
+    let cameoShift = 0;
+    if (state.cameo) {
+      const { elapsed, duration } = state.cameo;
+      const enterP = Math.min(1, elapsed / 0.55);
+      const exitP = Math.max(0, Math.min(1, (duration - elapsed) / 0.55));
+      const presence = Math.min(enterP, exitP);
+      const eased = presence * presence * (3 - 2 * presence);
+      cameoShift = -26 * eased;
+      bodyX += cameoShift;
     }
 
     ctx.save();
@@ -379,10 +424,13 @@ export class ChiikawaRenderer {
       drawSpriteFrame(this._activeSpriteKey, this._activeFlipped, 1);
     }
 
-    // Show tiny non-cake treat badge only when eating gingerbread / milk / ramen (cake is built into eat.png!)
-    if (state.mode === 'eat' && state.treat && state.treat !== 'cake') {
-      const badgeBob = state.eatQuiet ? Math.sin(t * 1.6) * 0.6 : Math.sin(t * 2.6) * 1.1;
-      this._drawTreatBadge(ctx, state.treat, badgeBob);
+    // Subtle delicate warm steam wisps for active warm milk / hot ramen (never intrusive!)
+    if (
+      state.mode === 'eat' &&
+      !state.eatQuiet &&
+      (state.treat === 'milk' || state.treat === 'ramen')
+    ) {
+      this._drawWarmSteam(ctx, t, state.treat === 'ramen');
     }
 
     // 4. Floating expressive particles
@@ -395,12 +443,21 @@ export class ChiikawaRenderer {
 
     ctx.restore();
 
-    // 6. Interactive Grass Tufts for "🌿 一起拔草解压" mini-game (drawn in ground space so tufts stay planted!)
+    // 6. Interactive Grass Tufts & Rare 🍀 Lucky 4-Leaf Clover for "🌿 一起拔草解压"
     if (Array.isArray(state.weeds) && state.weeds.length > 0) {
       ctx.save();
       ctx.translate(cx, groundY);
       ctx.scale(scale, scale);
       this._drawWeeds(ctx, state.weeds, t);
+      ctx.restore();
+    }
+
+    // 7. Visiting Friend Cameo (Hachiware 📸 / Usagi 🍮)
+    if (state.cameo) {
+      ctx.save();
+      ctx.translate(cx, groundY);
+      ctx.scale(scale, scale);
+      this._drawCameo(ctx, state.cameo, t);
       ctx.restore();
     }
 
@@ -442,30 +499,131 @@ export class ChiikawaRenderer {
       ctx.rotate(sway);
       ctx.scale(w.scale, w.scale);
 
-      // Soft inviting pulse ring under unpulled grass so user knows to click it!
-      const glow = 0.22 + 0.16 * Math.sin(t * 4.2 + w.swayPhase);
-      ctx.fillStyle = `rgba(126, 212, 137, ${glow.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(0, 1, 13, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      if (w.isLucky) {
+        // Rare 🍀 Golden-Emerald 4-Leaf Lucky Clover with warm shimmering glow!
+        const glow = 0.32 + 0.22 * Math.sin(t * 5.6 + w.swayPhase);
+        ctx.fillStyle = `rgba(255, 214, 92, ${glow.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 15, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Hand-drawn 3-blade Nagano-style grass tuft
-      ctx.fillStyle = '#7BD486';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(-4, 0);
-      ctx.quadraticCurveTo(-12, -10, -10, -18);
-      ctx.quadraticCurveTo(-4, -12, -2, -5);
-      ctx.quadraticCurveTo(-1, -16, 1, -22);
-      ctx.quadraticCurveTo(5, -14, 3, -5);
-      ctx.quadraticCurveTo(8, -12, 11, -16);
-      ctx.quadraticCurveTo(10, -7, 4, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        // Stem
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(2, -7, 0, -13);
+        ctx.stroke();
+
+        // 4 clover leaves
+        const leafAngles = [-2.35, -0.8, 0.8, 2.35];
+        ctx.fillStyle = '#FFE066';
+        for (const ang of leafAngles) {
+          ctx.save();
+          ctx.translate(0, -14);
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.ellipse(0, -5.5, 4.2, 5.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Tiny twinkling gold star sparkle above clover
+        const sp = 0.65 + 0.35 * Math.sin(t * 7.2);
+        ctx.fillStyle = '#FFF5B8';
+        ctx.beginPath();
+        ctx.arc(7, -24, 2.5 * sp, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Soft inviting pulse ring under unpulled grass so user knows to click it!
+        const glow = 0.22 + 0.16 * Math.sin(t * 4.2 + w.swayPhase);
+        ctx.fillStyle = `rgba(126, 212, 137, ${glow.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 13, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Hand-drawn 3-blade Nagano-style grass tuft
+        ctx.fillStyle = '#7BD486';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-4, 0);
+        ctx.quadraticCurveTo(-12, -10, -10, -18);
+        ctx.quadraticCurveTo(-4, -12, -2, -5);
+        ctx.quadraticCurveTo(-1, -16, 1, -22);
+        ctx.quadraticCurveTo(5, -14, 3, -5);
+        ctx.quadraticCurveTo(8, -12, 11, -16);
+        ctx.quadraticCurveTo(10, -7, 4, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
 
       ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  _drawCameo(ctx, cameo, t) {
+    const img = this.cameos[cameo.who];
+    if (!img || !img.complete || img.naturalWidth <= 0) return;
+
+    const { elapsed, duration, who } = cameo;
+    const enterP = Math.min(1, elapsed / 0.55);
+    const exitP = Math.max(0, Math.min(1, (duration - elapsed) / 0.55));
+    const presence = Math.min(enterP, exitP);
+    const eased = presence * presence * (3 - 2 * presence);
+
+    const restX = 48;
+    const offX = 128;
+    const x = offX + (restX - offX) * eased;
+
+    let hopY = 0;
+    let tilt = 0;
+    let sx = 1;
+    let sy = 1;
+    if (who === 'usagi') {
+      const hop = Math.abs(Math.sin(t * 9.6));
+      hopY = -hop * 11;
+      tilt = Math.sin(t * 9.6) * 0.065;
+      sx = 1 + (0.5 - hop) * 0.05;
+      sy = 1 - (0.5 - hop) * 0.05;
+    } else {
+      const wave = Math.sin(t * 4.4);
+      hopY = -Math.abs(wave) * 2.5;
+      tilt = wave * 0.04;
+    }
+
+    // Soft friend shadow
+    ctx.save();
+    ctx.globalAlpha = eased * 0.9;
+    ctx.fillStyle = 'rgba(62, 44, 38, 0.12)';
+    ctx.beginPath();
+    ctx.ellipse(x, -2, 26, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Friend sprite
+    const drawSize = who === 'usagi' ? 124 : 118;
+    const footOffset = drawSize * (22 / 384);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, eased * 1.15);
+    ctx.translate(x, hopY);
+    ctx.rotate(tilt);
+    ctx.scale(sx, sy);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, -drawSize / 2, -drawSize + footOffset, drawSize, drawSize);
+
+    // Cute soft camera flash burst when Hachiware snaps a photo (~2.0s in)!
+    if (who === 'hachiware' && elapsed > 1.85 && elapsed < 2.25) {
+      const fp = 1 - Math.abs(elapsed - 2.05) / 0.2;
+      ctx.globalAlpha = Math.max(0, fp * 0.85);
+      ctx.fillStyle = '#FFFDF0';
+      ctx.beginPath();
+      ctx.arc(-6, -34, 16 * fp + 4, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -499,27 +657,26 @@ export class ChiikawaRenderer {
     ctx.restore();
   }
 
-  _drawTreatBadge(ctx, treat, bobY) {
-    const emojiMap = {
-      gingerbread: '🍪',
-      milk: '🥛',
-      ramen: '🍜',
-    };
-    const emoji = emojiMap[treat];
-    if (!emoji) return;
+  _drawWarmSteam(ctx, t, isRamen) {
     ctx.save();
-    ctx.translate(46, -34 + bobY);
-    ctx.fillStyle = 'rgba(255, 252, 247, 0.94)';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = '15px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(emoji, 0, 1);
+    ctx.strokeStyle = 'rgba(255, 250, 244, 0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    const wisps = isRamen ? [-16, 4, 20] : [-10, 10];
+    const baseY = isRamen ? -52 : -56;
+    for (let i = 0; i < wisps.length; i++) {
+      const phase = (t * 0.55 + i * 0.37) % 1;
+      const alpha = Math.sin(phase * Math.PI) * 0.55;
+      if (alpha <= 0.02) continue;
+      const ox = wisps[i];
+      const oy = baseY - phase * 18;
+      const wave = Math.sin(t * 2.6 + i * 2.1) * 2.8;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy + 6);
+      ctx.quadraticCurveTo(ox + wave, oy, ox - wave * 0.5, oy - 7);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
