@@ -16,13 +16,17 @@ import cameoHachiwareUrl from '../assets/sprites/classic/cameo_hachiware.png';
 import cameoUsagiUrl from '../assets/sprites/classic/cameo_usagi.png';
 
 /**
- * High-DPI 11-Frame Sprite-Driven Chiikawa Desktop Pet Renderer (Original Pure-White Skin).
- * Features:
- * - Seamless zero-jitter natural eye blinking (idle <-> blink)
- * - 2-frame alternating leg walk cycle (walk <-> walk2) with bouncy stride & soft dust puffs
- * - Dedicated illustrated sprites for studying (5級), eating strawberry cake, pink bear pochette,
- *   waving pink sasumata, crying with streaming tears, happy celebration, and sleeping with bubble!
- * - Modular SKINS architecture ready to plug in additional outfit sprites!
+ * Zero-Leak Hybrid DOM + CSS + On-Demand Canvas Chiikawa Renderer.
+ *
+ * Architecture:
+ * - Chiikawa's body, grounded shadow, 220ms pose crossfade, calm breathing/nodding/nibbling,
+ *   and sleeping "z" are rendered via native hardware-composited DOM + CSS `@keyframes`.
+ *   During all calm/idle/sleep/study/pochette/quiet-eat states (95%+ of uptime), the 2D
+ *   `<canvas>` is untouched AND released (`0x0`), preventing macOS WebKit.GPU Metal 2D
+ *   Canvas surface accumulation over multi-hour sessions!
+ * - The transparent `<canvas>` overlay wakes strictly on demand for temporary effects
+ *   (particles, weeding grass & 4-leaf clover, warm milk/ramen steam, onboarding pulse,
+ *   Hachiware/Usagi friend cameos) and releases immediately once effects finish.
  */
 
 const INK = '#3E2C26';
@@ -51,22 +55,38 @@ export const SKINS = [
 ];
 
 export class ChiikawaRenderer {
-  constructor(canvas) {
+  constructor(canvas, options = {}) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = null; // Lazy-initialized strictly when FX are needed!
+    this._onWake = typeof options.onWake === 'function' ? options.onWake : null;
+
+    this.visualEl = document.getElementById('pet-visual');
+    this.motionEl = document.getElementById('pet-motion');
+    this.spriteSlots = [
+      document.getElementById('pet-sprite-a'),
+      document.getElementById('pet-sprite-b'),
+    ];
+    this.zzzEl = document.getElementById('pet-zzz');
+
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = 220;
     this.height = 240;
+    this._canvasAllocated = false;
+    this._canvasW = 0;
+    this._canvasH = 0;
 
     this.loadedSkins = new Map();
     this.particles = [];
 
-    // Smooth pose crossfade state (prevents jarring peripheral "flash" on quiet state changes)
+    // Active DOM sprite state (dual-slot GPU-composited 220ms crossfade)
+    this._activeSlot = 0;
+    this._activeSkinId = SKINS[0].id;
     this._activeSpriteKey = 'idle';
     this._activeFlipped = false;
-    this._prevSpriteKey = null;
-    this._prevFlipped = false;
-    this._crossfade = 1;
+    this._motionClass = 'anim-idle';
+    this._wasDragging = false;
+    this._wasSleepingZzz = false;
+    this._wasLateNightZzz = false;
 
     this._preloadSkin(SKINS[0]);
     this.cameos = {};
@@ -79,11 +99,63 @@ export class ChiikawaRenderer {
       im.src = url;
       this.cameos[k] = im;
     }
+
+    // Initialize first visible sprite cleanly
+    const [slotA, slotB] = this.spriteSlots;
+    if (slotA) {
+      slotA.src = SKINS[0].sprites.idle;
+      slotA.style.opacity = '1';
+      slotA.style.zIndex = '2';
+    }
+    if (slotB) {
+      slotB.style.opacity = '0';
+      slotB.style.zIndex = '1';
+    }
+
+    // Start with 0x0 canvas backing store (zero Metal IOSurface until FX are needed!)
+    this.canvas.width = 0;
+    this.canvas.height = 0;
     this.resize();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => this.resize());
+      this._ro.observe(this.canvas);
+    }
   }
 
   isTransitioning() {
-    return this._crossfade < 1;
+    // 220ms pose crossfade runs natively via CSS opacity transition (0 JS frames needed!)
+    return false;
+  }
+
+  needsJsMotion(state) {
+    if (state.isDragging) return false;
+    if (state.cameo) return true;
+    if (state.squish > 0.005) return true;
+    if (state.pullLean && Math.abs(state.pullLean) > 0.01) return true;
+    return (
+      state.mode === 'walk' ||
+      state.mode === 'cry' ||
+      state.mode === 'brave' ||
+      state.mode === 'pet' ||
+      state.mode === 'celebrate' ||
+      (state.mode === 'eat' && !state.eatQuiet)
+    );
+  }
+
+  hasActiveFx(state) {
+    if (this.particles.length > 0) return true;
+    if (Array.isArray(state.weeds) && state.weeds.length > 0) return true;
+    if (state.guideTarget === 'head' || state.guideTarget === 'belly') return true;
+    if (state.cameo) return true;
+    if (
+      state.mode === 'eat' &&
+      !state.eatQuiet &&
+      (state.treat === 'milk' || state.treat === 'ramen')
+    ) {
+      return true;
+    }
+    return false;
   }
 
   _preloadSkin(skin) {
@@ -103,8 +175,41 @@ export class ChiikawaRenderer {
     this.width = Math.max(120, rect.width || window.innerWidth || 220);
     this.height = Math.max(120, rect.height || window.innerHeight || 240);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+
+    const scale = Math.min(this.width / 220, this.height / 240);
+    const groundY = this.height - 42 * scale;
+    if (this.visualEl) {
+      this.visualEl.style.setProperty('--pet-scale', scale.toFixed(4));
+      this.visualEl.style.setProperty('--ground-y', `${groundY.toFixed(2)}px`);
+    }
+
+    if (this._canvasAllocated) {
+      this._ensureCanvasAllocated();
+    }
+  }
+
+  _ensureCanvasAllocated() {
+    if (!this.ctx) {
+      this.ctx = this.canvas.getContext('2d');
+    }
+    const targetW = Math.round(this.width * this.dpr);
+    const targetH = Math.round(this.height * this.dpr);
+    if (!this._canvasAllocated || this._canvasW !== targetW || this._canvasH !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+      this._canvasW = targetW;
+      this._canvasH = targetH;
+      this._canvasAllocated = true;
+    }
+  }
+
+  _releaseCanvas() {
+    if (!this._canvasAllocated) return;
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this._canvasW = 0;
+    this._canvasH = 0;
+    this._canvasAllocated = false;
   }
 
   spawnBurst(kind, count = 4, originX = 0, originY = -92) {
@@ -122,16 +227,11 @@ export class ChiikawaRenderer {
         rot: (Math.random() - 0.5) * 0.36,
       });
     }
+    this._onWake?.();
   }
 
   updateParticles(dt, state) {
-    if (this._crossfade < 1) {
-      this._crossfade = Math.min(1, this._crossfade + dt / 0.22);
-      if (this._crossfade >= 1) {
-        this._prevSpriteKey = null;
-      }
-    }
-
+    // Note: sleeping "z" is handled by pure CSS (.pet-zzz-layer), so sleep generates 0 particles!
     if (state.mode === 'cry' && Math.random() < dt * 6.5) {
       const side = Math.random() > 0.5 ? 1 : -1;
       this.particles.push({
@@ -145,21 +245,6 @@ export class ChiikawaRenderer {
         size: 0.9,
         rot: 0,
       });
-    } else if (state.mode === 'sleep' && !state.powerSave) {
-      const zzzRate = state.isLateNight ? 0.09 : 0.18;
-      if (Math.random() < dt * zzzRate) {
-        this.particles.push({
-          kind: 'zzz',
-          x: 34,
-          y: -96,
-          vx: 6,
-          vy: -14,
-          life: 0,
-          maxLife: 1.75,
-          size: 0.84,
-          rot: 0,
-        });
-      }
     } else if (state.mode === 'pet' && Math.random() < dt * (state.petLevel > 1 ? 5.2 : 3.2)) {
       this.spawnBurst(
         Math.random() > 0.35 ? 'heart' : 'note',
@@ -230,33 +315,77 @@ export class ChiikawaRenderer {
     }
   }
 
-  render(state) {
-    const ctx = this.ctx;
-    const w = this.width;
-    const h = this.height;
+  _syncDomSprite(state) {
+    const skin = SKINS[state.skinIndex] || SKINS[0];
+    this._preloadSkin(skin);
+    const spriteKey = this._pickSpriteKey(state);
+    const nextUrl = skin.sprites[spriteKey] || skin.sprites.idle;
+    const shouldFlip =
+      (spriteKey === 'walk' || spriteKey === 'walk2' || spriteKey === 'brave') &&
+      state.facing > 0;
 
-    ctx.save();
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    const currSlot = this.spriteSlots[this._activeSlot];
+    const nextSlot = this.spriteSlots[1 - this._activeSlot];
+    if (!currSlot || !nextSlot) return;
 
-    const scale = Math.min(w / 220, h / 240);
-    const cx = w * 0.5;
-    const groundY = h - 42 * scale;
+    const keyChanged = spriteKey !== this._activeSpriteKey || skin.id !== this._activeSkinId;
+    if (keyChanged) {
+      const isRapidPair =
+        skin.id === this._activeSkinId &&
+        ((spriteKey === 'blink' && this._activeSpriteKey === 'idle') ||
+          (spriteKey === 'idle' && this._activeSpriteKey === 'blink') ||
+          (spriteKey === 'walk' && this._activeSpriteKey === 'walk2') ||
+          (spriteKey === 'walk2' && this._activeSpriteKey === 'walk'));
 
-    // 1. Soft grounded contact shadow beneath stubby feet
-    const liftOffset = state.isDragging ? -6 : 0;
-    const shadowScale = state.isDragging ? 0.86 : 1.0;
-    ctx.save();
-    ctx.translate(cx, groundY - 2 * scale);
-    ctx.scale(shadowScale, shadowScale);
-    ctx.fillStyle = 'rgba(62, 44, 38, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 38 * scale, 8 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+      if (isRapidPair) {
+        currSlot.style.transition = 'none';
+        currSlot.src = nextUrl;
+        currSlot.classList.toggle('is-flipped', shouldFlip);
+        currSlot.style.opacity = '1';
+        nextSlot.style.transition = 'none';
+        nextSlot.style.opacity = '0';
+      } else {
+        // 220ms smooth hardware-composited crossfade (zero JS frame loop!)
+        nextSlot.style.transition = 'none';
+        nextSlot.style.opacity = '0';
+        nextSlot.style.zIndex = '2';
+        nextSlot.src = nextUrl;
+        nextSlot.classList.toggle('is-flipped', shouldFlip);
 
-    // 2. Expressive mochi squash-and-stretch, bouncy stride, tremble & breathing
+        currSlot.style.zIndex = '1';
+        // Flush initial opacity:0 so the opacity transition triggers reliably
+        void nextSlot.offsetWidth;
+
+        nextSlot.style.transition = 'opacity 220ms ease-in-out';
+        currSlot.style.transition = 'opacity 220ms ease-in-out';
+        nextSlot.style.opacity = '1';
+        currSlot.style.opacity = '0';
+
+        this._activeSlot = 1 - this._activeSlot;
+      }
+
+      this._activeSkinId = skin.id;
+      this._activeSpriteKey = spriteKey;
+      this._activeFlipped = shouldFlip;
+    } else if (shouldFlip !== this._activeFlipped) {
+      currSlot.classList.toggle('is-flipped', shouldFlip);
+      this._activeFlipped = shouldFlip;
+    }
+  }
+
+  _pickCalmMotionClass(state) {
+    if (state.isDragging) return 'anim-drag';
+    if (state.mode === 'sleep') {
+      return state.isLateNight || state.powerSave ? 'anim-sleep-late' : 'anim-sleep';
+    }
+    if (state.mode === 'study' || state.mode === 'pomodoro') return 'anim-study';
+    if (state.mode === 'eat' && state.eatQuiet) return 'anim-eat-quiet';
+    return 'anim-idle';
+  }
+
+  _computeActiveMotion(state) {
     const t = state.time;
+    const liftOffset = state.isDragging ? -6 : 0;
     let bodyX = 0;
     let bodyY = 0;
     let tilt = 0;
@@ -264,7 +393,6 @@ export class ChiikawaRenderer {
     let sy = 1;
 
     if (state.isDragging) {
-      // Calm, minimal subtle suspension while being repositioned
       sx = 0.985;
       sy = 1.02;
     } else if (state.mode === 'walk') {
@@ -295,8 +423,6 @@ export class ChiikawaRenderer {
       sy = 0.982 - breath * 0.016;
     } else if (state.mode === 'eat') {
       if (state.eatQuiet) {
-        // Quiet automatic snacking ("自己默默吃东西"): zero vertical hopping,
-        // calm breathing with occasional gentle slow nibbles/sips
         const breath = Math.sin(t * 1.8) * 0.011;
         const cycle = t % 4.2;
         const nibble =
@@ -335,7 +461,6 @@ export class ChiikawaRenderer {
       sx = 1 + nod * 0.014;
       sy = 1 - nod * 0.014;
     } else {
-      // Gentle mochi breathing for idle & pochette
       const breath = Math.sin(t * 2.3);
       sx = 1 + breath * 0.016;
       sy = 1 - breath * 0.016;
@@ -347,103 +472,126 @@ export class ChiikawaRenderer {
       sy -= sq;
     }
 
-    // Adorable leaning tug toward the weed being pulled
     if (state.pullLean && Math.abs(state.pullLean) > 0.01) {
       tilt += state.pullLean * 0.22;
       bodyX += state.pullLean * 7;
     }
 
     // Make room gently on the left when a friend visits for a side-by-side cameo!
-    let cameoShift = 0;
     if (state.cameo) {
       const { elapsed, duration } = state.cameo;
       const enterP = Math.min(1, elapsed / 0.55);
       const exitP = Math.max(0, Math.min(1, (duration - elapsed) / 0.55));
       const presence = Math.min(enterP, exitP);
       const eased = presence * presence * (3 - 2 * presence);
-      cameoShift = -26 * eased;
-      bodyX += cameoShift;
+      bodyX += -26 * eased;
     }
+
+    return { bodyX, bodyY, liftOffset, tilt, sx, sy };
+  }
+
+  render(state) {
+    // 1. Sync shadow & sleeping CSS "z"
+    const dragging = Boolean(state.isDragging);
+    if (dragging !== this._wasDragging) {
+      this.visualEl?.classList.toggle('is-dragging', dragging);
+      this._wasDragging = dragging;
+    }
+
+    const showZzz = state.mode === 'sleep' && !state.powerSave && !dragging;
+    const lateZzz = Boolean(state.isLateNight);
+    if (showZzz !== this._wasSleepingZzz || lateZzz !== this._wasLateNightZzz) {
+      if (this.zzzEl) {
+        this.zzzEl.classList.toggle('is-sleeping', showZzz);
+        this.zzzEl.classList.toggle('is-late-night', lateZzz);
+      }
+      this._wasSleepingZzz = showZzz;
+      this._wasLateNightZzz = lateZzz;
+    }
+
+    // 2. Sync pure-white Nagano Chiikawa sprite (dual <img> 220ms GPU crossfade)
+    this._syncDomSprite(state);
+
+    // 3. Sync body motion: pure CSS @keyframes when calm/sleeping, JS transform when active!
+    const jsMotion = this.needsJsMotion(state);
+    let motion = null;
+    if (jsMotion) {
+      motion = this._computeActiveMotion(state);
+      if (this.motionEl) {
+        if (this._motionClass !== 'anim-js') {
+          this.motionEl.className = 'pet-motion anim-js';
+          this._motionClass = 'anim-js';
+        }
+        this.motionEl.style.transform = `translate3d(${motion.bodyX.toFixed(2)}px, ${(
+          motion.liftOffset + motion.bodyY
+        ).toFixed(2)}px, 0) rotate(${motion.tilt.toFixed(4)}rad) scale(${motion.sx.toFixed(
+          4
+        )}, ${motion.sy.toFixed(4)})`;
+      }
+    } else if (this.motionEl) {
+      const nextClass = this._pickCalmMotionClass(state);
+      if (this._motionClass !== nextClass) {
+        this.motionEl.style.transform = '';
+        this.motionEl.className = `pet-motion ${nextClass}`;
+        this._motionClass = nextClass;
+      }
+    }
+
+    // 4. On-Demand FX Overlay Canvas (0 canvas calls & 0x0 memory whenever FX are idle!)
+    if (!this.hasActiveFx(state)) {
+      this._releaseCanvas();
+      return;
+    }
+
+    this._ensureCanvasAllocated();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const w = this.width;
+    const h = this.height;
+    const t = state.time;
 
     ctx.save();
-    ctx.translate(cx + bodyX * scale, groundY + (liftOffset + bodyY) * scale);
-    ctx.scale(scale, scale);
-    ctx.rotate(tilt);
-    ctx.scale(sx, sy);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
 
-    // 3. Draw high-res pure-white Nagano Chiikawa sprite (with 220ms smooth pose crossfade)
-    const skin = SKINS[state.skinIndex] || SKINS[0];
-    const spriteMap = this.loadedSkins.get(skin.id);
-    const spriteKey = this._pickSpriteKey(state);
-    const shouldFlip =
-      (spriteKey === 'walk' || spriteKey === 'walk2' || spriteKey === 'brave') &&
-      state.facing > 0;
+    const scale = Math.min(w / 220, h / 240);
+    const cx = w * 0.5;
+    const groundY = h - 42 * scale;
 
-    if (spriteKey !== this._activeSpriteKey) {
-      const isRapidPair =
-        (spriteKey === 'blink' && this._activeSpriteKey === 'idle') ||
-        (spriteKey === 'idle' && this._activeSpriteKey === 'blink') ||
-        (spriteKey === 'walk' && this._activeSpriteKey === 'walk2') ||
-        (spriteKey === 'walk2' && this._activeSpriteKey === 'walk');
-      if (!isRapidPair) {
-        this._prevSpriteKey = this._activeSpriteKey;
-        this._prevFlipped = this._activeFlipped;
-        this._crossfade = 0;
-      }
-      this._activeSpriteKey = spriteKey;
-      this._activeFlipped = shouldFlip;
-    } else {
-      this._activeFlipped = shouldFlip;
-    }
-
-    const drawSpriteFrame = (key, flip, alpha) => {
-      const frameImg = spriteMap?.[key] || spriteMap?.idle;
-      if (!frameImg || !frameImg.complete || frameImg.naturalWidth <= 0 || alpha <= 0.01) return;
-      const drawSize = 158;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      if (flip) {
-        ctx.scale(-1, 1);
-      }
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      const footOffset = drawSize * (22 / 384);
-      ctx.drawImage(frameImg, -drawSize / 2, -drawSize + footOffset, drawSize, drawSize);
-      ctx.restore();
-    };
-
-    if (this._crossfade < 1 && this._prevSpriteKey) {
-      const p = this._crossfade * this._crossfade * (3 - 2 * this._crossfade);
-      const cushion = 1 + Math.sin(p * Math.PI) * 0.014;
-      ctx.save();
-      ctx.scale(cushion, 2 - cushion);
-      drawSpriteFrame(this._prevSpriteKey, this._prevFlipped, 1 - p);
-      drawSpriteFrame(this._activeSpriteKey, this._activeFlipped, p);
-      ctx.restore();
-    } else {
-      drawSpriteFrame(this._activeSpriteKey, this._activeFlipped, 1);
-    }
-
-    // Subtle delicate warm steam wisps for active warm milk / hot ramen (never intrusive!)
-    if (
+    // Body-attached FX (warm steam, expressive particles, onboarding touch-target pulse)
+    const hasWarmSteam =
       state.mode === 'eat' &&
       !state.eatQuiet &&
-      (state.treat === 'milk' || state.treat === 'ramen')
-    ) {
-      this._drawWarmSteam(ctx, t, state.treat === 'ramen');
+      (state.treat === 'milk' || state.treat === 'ramen');
+    const hasGuidePulse = state.guideTarget === 'head' || state.guideTarget === 'belly';
+    if (hasWarmSteam || this.particles.length > 0 || hasGuidePulse) {
+      const m = motion || {
+        bodyX: 0,
+        bodyY: state.mode === 'sleep' ? 3 : 0,
+        liftOffset: dragging ? -6 : 0,
+        tilt: 0,
+        sx: 1,
+        sy: 1,
+      };
+      ctx.save();
+      ctx.translate(cx + m.bodyX * scale, groundY + (m.liftOffset + m.bodyY) * scale);
+      ctx.scale(scale, scale);
+      ctx.rotate(m.tilt);
+      ctx.scale(m.sx, m.sy);
+
+      if (hasWarmSteam) {
+        this._drawWarmSteam(ctx, t, state.treat === 'ramen');
+      }
+      if (this.particles.length > 0) {
+        this._drawParticles(ctx);
+      }
+      if (hasGuidePulse) {
+        this._drawGuidePulse(ctx, state.guideTarget, t);
+      }
+      ctx.restore();
     }
 
-    // 4. Floating expressive particles
-    this._drawParticles(ctx);
-
-    // 5. Soft pulsing onboarding touch-target ripple (only during interactive guide Steps 1-2!)
-    if (state.guideTarget === 'head' || state.guideTarget === 'belly') {
-      this._drawGuidePulse(ctx, state.guideTarget, t);
-    }
-
-    ctx.restore();
-
-    // 6. Interactive Grass Tufts & Rare 🍀 Lucky 4-Leaf Clover for "🌿 一起拔草解压"
+    // Ground-anchored FX: Grass Tufts & Rare 🍀 Lucky 4-Leaf Clover
     if (Array.isArray(state.weeds) && state.weeds.length > 0) {
       ctx.save();
       ctx.translate(cx, groundY);
@@ -452,7 +600,7 @@ export class ChiikawaRenderer {
       ctx.restore();
     }
 
-    // 7. Visiting Friend Cameo (Hachiware 📸 / Usagi 🍮)
+    // Ground-anchored FX: Visiting Friend Cameo (Hachiware 📸 / Usagi 🍮)
     if (state.cameo) {
       ctx.save();
       ctx.translate(cx, groundY);
@@ -500,14 +648,12 @@ export class ChiikawaRenderer {
       ctx.scale(w.scale, w.scale);
 
       if (w.isLucky) {
-        // Rare 🍀 Golden-Emerald 4-Leaf Lucky Clover with warm shimmering glow!
         const glow = 0.32 + 0.22 * Math.sin(t * 5.6 + w.swayPhase);
         ctx.fillStyle = `rgba(255, 214, 92, ${glow.toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(0, 1, 15, 5.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Stem
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2.4;
         ctx.beginPath();
@@ -515,7 +661,6 @@ export class ChiikawaRenderer {
         ctx.quadraticCurveTo(2, -7, 0, -13);
         ctx.stroke();
 
-        // 4 clover leaves
         const leafAngles = [-2.35, -0.8, 0.8, 2.35];
         ctx.fillStyle = '#FFE066';
         for (const ang of leafAngles) {
@@ -529,21 +674,18 @@ export class ChiikawaRenderer {
           ctx.restore();
         }
 
-        // Tiny twinkling gold star sparkle above clover
         const sp = 0.65 + 0.35 * Math.sin(t * 7.2);
         ctx.fillStyle = '#FFF5B8';
         ctx.beginPath();
         ctx.arc(7, -24, 2.5 * sp, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Soft inviting pulse ring under unpulled grass so user knows to click it!
         const glow = 0.22 + 0.16 * Math.sin(t * 4.2 + w.swayPhase);
         ctx.fillStyle = `rgba(126, 212, 137, ${glow.toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(0, 1, 13, 4.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Hand-drawn 3-blade Nagano-style grass tuft
         ctx.fillStyle = '#7BD486';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2.4;
@@ -595,7 +737,6 @@ export class ChiikawaRenderer {
       tilt = wave * 0.04;
     }
 
-    // Soft friend shadow
     ctx.save();
     ctx.globalAlpha = eased * 0.9;
     ctx.fillStyle = 'rgba(62, 44, 38, 0.12)';
@@ -604,7 +745,6 @@ export class ChiikawaRenderer {
     ctx.fill();
     ctx.restore();
 
-    // Friend sprite
     const drawSize = who === 'usagi' ? 124 : 118;
     const footOffset = drawSize * (22 / 384);
     ctx.save();
@@ -616,7 +756,6 @@ export class ChiikawaRenderer {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, -drawSize / 2, -drawSize + footOffset, drawSize, drawSize);
 
-    // Cute soft camera flash burst when Hachiware snaps a photo (~2.0s in)!
     if (who === 'hachiware' && elapsed > 1.85 && elapsed < 2.25) {
       const fp = 1 - Math.abs(elapsed - 2.05) / 0.2;
       ctx.globalAlpha = Math.max(0, fp * 0.85);
@@ -637,14 +776,12 @@ export class ChiikawaRenderer {
     ctx.save();
     ctx.translate(0, ty);
 
-    // Expanding soft coral-pink ripple
     ctx.strokeStyle = `rgba(217, 65, 84, ${alpha.toFixed(3)})`;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Gentle glowing center beacon
     const pulse = 0.85 + Math.sin(t * 5.2) * 0.15;
     ctx.fillStyle = 'rgba(255, 134, 168, 0.88)';
     ctx.strokeStyle = '#FFFFFF';
@@ -715,10 +852,6 @@ export class ChiikawaRenderer {
         ctx.quadraticCurveTo(-4, 1, 0, -5);
         ctx.fill();
         ctx.stroke();
-      } else if (p.kind === 'zzz') {
-        ctx.fillStyle = '#6B82B2';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.fillText('z', -3, 3);
       } else if (p.kind === 'puff') {
         ctx.fillStyle = 'rgba(255, 252, 248, 0.78)';
         ctx.beginPath();

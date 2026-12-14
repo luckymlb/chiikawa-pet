@@ -138,10 +138,212 @@ body:not(.is-desktop):not(.is-panel-view) .pet-stage.side-right .side-column {
   pointer-events: none;
 }
 
+/* Zero-Leak DOM + CSS Hardware-Composited Chiikawa Body Layer */
+.pet-visual {
+  --pet-scale: 1;
+  --ground-y: 198px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.pet-shadow {
+  position: absolute;
+  left: 50%;
+  top: var(--ground-y);
+  width: calc(76px * var(--pet-scale));
+  height: calc(16px * var(--pet-scale));
+  margin-left: calc(-38px * var(--pet-scale));
+  margin-top: calc(-10px * var(--pet-scale));
+  border-radius: 50%;
+  background: rgba(62, 44, 38, 0.14);
+  transform: scale(1);
+  transition: transform 0.14s ease;
+}
+
+.pet-visual.is-dragging .pet-shadow {
+  transform: scale(0.86);
+}
+
+.pet-anchor {
+  position: absolute;
+  left: 50%;
+  top: var(--ground-y);
+  width: 0;
+  height: 0;
+  transform: scale(var(--pet-scale));
+  transform-origin: 0 0;
+}
+
+.pet-motion {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.pet-motion.anim-idle {
+  animation: petIdleBreath 2.73s ease-in-out infinite;
+}
+
+.pet-motion.anim-sleep {
+  animation: petSleepBreath 4.49s ease-in-out infinite;
+}
+
+.pet-motion.anim-sleep-late {
+  animation: petSleepBreath 5.98s ease-in-out infinite;
+}
+
+.pet-motion.anim-study {
+  animation: petStudyNod 1.85s ease-in-out infinite;
+}
+
+.pet-motion.anim-eat-quiet {
+  animation: petEatQuiet 4.2s ease-in-out infinite;
+}
+
+.pet-motion.anim-drag {
+  animation: none;
+  transform: translate3d(0, -6px, 0) scale(0.985, 1.02);
+  transition: transform 0.14s ease;
+}
+
+.pet-motion.anim-js {
+  animation: none;
+  transition: none;
+}
+
+@keyframes petIdleBreath {
+  0%, 100% {
+    transform: scale(0.984, 1.016);
+  }
+  50% {
+    transform: scale(1.016, 0.984);
+  }
+}
+
+@keyframes petSleepBreath {
+  0%, 100% {
+    transform: translate3d(0, 3px, 0) scale(1.002, 0.998);
+  }
+  50% {
+    transform: translate3d(0, 3px, 0) scale(1.034, 0.966);
+  }
+}
+
+@keyframes petStudyNod {
+  0%, 100% {
+    transform: rotate(-1.6deg) scale(0.986, 1.014);
+  }
+  50% {
+    transform: rotate(1.6deg) scale(1.014, 0.986);
+  }
+}
+
+@keyframes petEatQuiet {
+  0%, 100% {
+    transform: rotate(-0.6deg) scale(0.99, 1.01);
+  }
+  7% {
+    transform: rotate(-0.2deg) scale(1.018, 0.982);
+  }
+  14% {
+    transform: rotate(0.2deg) scale(0.994, 1.006);
+  }
+  21% {
+    transform: rotate(0.5deg) scale(1.016, 0.984);
+  }
+  28% {
+    transform: rotate(0.7deg) scale(0.995, 1.005);
+  }
+  62% {
+    transform: rotate(0.3deg) scale(1.01, 0.99);
+  }
+}
+
+.pet-sprite-box {
+  position: absolute;
+  left: -79px;
+  top: -148.95px;
+  width: 158px;
+  height: 158px;
+  pointer-events: none;
+}
+
+.pet-sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  image-rendering: auto;
+  -webkit-user-drag: none;
+}
+
+.pet-sprite.is-flipped {
+  transform: scaleX(-1);
+}
+
+/* Pure-CSS Sleeping "z" (zero canvas/JS wakeups during sleep!) */
+.pet-zzz-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  display: none;
+  pointer-events: none;
+}
+
+.pet-zzz-layer.is-sleeping {
+  display: block;
+}
+
+.pet-zzz-layer .zzz-char {
+  position: absolute;
+  left: 31px;
+  top: -104px;
+  color: #6b82b2;
+  font: 700 13px / 1 sans-serif;
+  opacity: 0;
+  animation: petZzzFloat 6.4s linear infinite;
+}
+
+.pet-zzz-layer.is-late-night .zzz-char {
+  animation-duration: 11.2s;
+}
+
+@keyframes petZzzFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.84);
+  }
+  5.5% {
+    opacity: 0.95;
+    transform: translate3d(2px, -5px, 0) scale(0.84);
+  }
+  27.5% {
+    opacity: 0;
+    transform: translate3d(10.5px, -24.5px, 0) scale(0.84);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(10.5px, -24.5px, 0) scale(0.84);
+  }
+}
+
 .pet-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  z-index: 2;
   cursor: pointer;
 }
 

@@ -75,13 +75,13 @@
           <button id="btn-decide-spin" class="decide-spin" type="button">⚔️ 让吉伊拍板！</button>
         </div>
 
-        <!-- Version Upgrade "What's New" Interactive Tour Card (✨ v1.1.0 新功能导览) -->
+        <!-- Version Upgrade "What's New" Interactive Tour Card (✨ v1.1.1 新功能导览) -->
         <div id="whatsnew-card" class="side-card whatsnew-card interactive-ui hidden" role="dialog" aria-label="新版功能导览">
           <div class="diary-header">
-            <span class="fortune-badge" id="wn-badge">✨ v1.1.0 升级</span>
+            <span class="fortune-badge" id="wn-badge">✨ v1.1.1 升级</span>
             <button id="btn-wn-close" class="fortune-close" type="button" aria-label="关闭">×</button>
           </div>
-          <div class="wn-sub" id="wn-sub">v1.0.0 → v1.1.0 新增玩法</div>
+          <div class="wn-sub" id="wn-sub">v1.1.0 → v1.1.1 轻量优化</div>
           <div class="wn-page-title" id="wn-page-title">① 专属零食 & 好友串门</div>
           <div class="wn-list" id="wn-list"></div>
           <div class="wn-try-row" id="wn-try-row"></div>
@@ -117,7 +117,23 @@
 
       <!-- Main Pet Column (NEVER resized or moved on button click -> 0% flash!) -->
       <div id="pet-column" class="pet-column">
-        <!-- High-DPI Sprite-Driven Chiikawa Canvas -->
+        <!-- Zero-Leak Hardware-Composited Chiikawa Body Layer (DOM + CSS Keyframes) -->
+        <div id="pet-visual" class="pet-visual" aria-hidden="true">
+          <div id="pet-shadow" class="pet-shadow"></div>
+          <div id="pet-anchor" class="pet-anchor">
+            <div id="pet-motion" class="pet-motion anim-idle">
+              <div class="pet-sprite-box">
+                <img id="pet-sprite-a" class="pet-sprite" alt="" draggable="false" />
+                <img id="pet-sprite-b" class="pet-sprite" alt="" draggable="false" style="opacity: 0" />
+              </div>
+            </div>
+            <div id="pet-zzz" class="pet-zzz-layer">
+              <span class="zzz-char">z</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- On-Demand FX Overlay Canvas (0x0 memory when idle; wakes strictly for particles/weeds/cameos!) -->
         <canvas id="pet-canvas" class="pet-canvas"></canvas>
 
         <!-- Comic Speech Bubble -->
@@ -215,7 +231,7 @@
         <div id="prefs-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="快捷开关">
           <div class="pop-label-row">
             <span class="pop-label">⚙️ 快捷开关</span>
-            <button id="btn-pref-version" class="pop-ver-btn" type="button" title="查看新版功能亮点">v1.1.0 ✨</button>
+            <button id="btn-pref-version" class="pop-ver-btn" type="button" title="查看新版功能亮点">v1.1.1 ✨</button>
           </div>
           <div class="pop-grid">
             <button id="btn-pref-roam" class="pop-item is-on" type="button">

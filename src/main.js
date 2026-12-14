@@ -176,7 +176,11 @@ if (btnPrefVersion) {
   btnPrefVersion.textContent = `v${APP_VERSION} ✨`;
 }
 
-const renderer = new ChiikawaRenderer(canvasEl);
+let wakeRenderLoop = () => {};
+
+const renderer = new ChiikawaRenderer(canvasEl, {
+  onWake: () => wakeRenderLoop(),
+});
 const audio = new PetAudio(); // Default MUTED on fresh install!
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -213,8 +217,6 @@ const state = {
   talking: false,
   lastActivePlaySec: 0,
 };
-
-let wakeRenderLoop = () => {};
 
 function markActivePlay() {
   state.lastActivePlaySec = state.time;
@@ -972,6 +974,7 @@ window.addEventListener('pointermove', (e) => {
       state.isDragging = true;
       canvasEl.classList.add('is-lifted');
       syncRustWalk();
+      wakeRenderLoop();
 
       if (isDesktop) {
         desktop.startLiftDrag();
@@ -1056,6 +1059,7 @@ window.addEventListener('pointerup', (e) => {
     dragStarted = false;
     state.isDragging = false;
     canvasEl.classList.remove('is-lifted');
+    wakeRenderLoop();
     return;
   }
 
@@ -2212,21 +2216,23 @@ desktop.onCommand((cmd, payload) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ULTRA-LOW-CPU HYBRID 2D LOOP (6 FPS SLEEP / 12 FPS CALM / 45 FPS ACTIVE)
-// Stops 60Hz requestAnimationFrame wakeups during calm/sleep for minimal battery!
+// ZERO-LEAK EVENT-DRIVEN HYBRID SCHEDULER
+// - Active play / FX / particles / walk / cameos: 45 FPS rAF
+// - Calm idle / sleep / study / pochette / quiet-eat: pure CSS @keyframes!
+//   JS sleeps until the exact next discrete blink or state transition (0 Canvas calls!)
 // ─────────────────────────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
   renderer.resize();
   wakeRenderLoop();
 });
 
-const SLEEP_INTERVAL_MS = 1000 / 6;
-const CALM_INTERVAL_MS = 1000 / 12;
 const ACTIVE_INTERVAL_MS = 1000 / 45;
+const MAX_CALM_SLEEP_MS = 30000;
 let lastFrameMs = performance.now();
 let loopRafId = null;
 let loopTimerId = null;
 let lastNightCheckMs = 0;
+let forceImmediateTick = false;
 
 function cancelLoopHandles() {
   if (loopRafId !== null) {
@@ -2240,6 +2246,7 @@ function cancelLoopHandles() {
 }
 
 wakeRenderLoop = function wakeNow() {
+  forceImmediateTick = true;
   if (loopTimerId !== null) {
     clearTimeout(loopTimerId);
     loopTimerId = null;
@@ -2256,13 +2263,20 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function isActivelyAnimating() {
+  if (state.powerSave) {
+    return renderer.hasActiveFx(state);
+  }
+  return renderer.needsJsMotion(state) || renderer.hasActiveFx(state);
+}
+
 function tick(now) {
   loopRafId = null;
   loopTimerId = null;
 
   if (document.hidden) {
     lastFrameMs = now;
-    loopTimerId = setTimeout(() => tick(performance.now()), 500);
+    loopTimerId = setTimeout(() => tick(performance.now()), 2000);
     return;
   }
 
@@ -2273,49 +2287,22 @@ function tick(now) {
     state.isLateNight = h >= 23 || h < 6;
   }
 
-  const isActive =
-    !state.powerSave &&
-    (Boolean(state.guideTarget) ||
-      Boolean(state.cameo) ||
-      Math.abs(state.pullLean) > 0.01 ||
-      state.weeds.length > 0 ||
-      renderer.isTransitioning() ||
-      state.mode === 'walk' ||
-      state.mode === 'cry' ||
-      state.mode === 'brave' ||
-      state.mode === 'pet' ||
-      (state.mode === 'eat' && !state.eatQuiet) ||
-      state.mode === 'celebrate' ||
-      state.squish > 0.015 ||
-      renderer.particles.length > 0);
-
-  const isLowPowerSleep =
-    state.powerSave || state.mode === 'sleep';
-
-  const minInterval = isActive
-    ? ACTIVE_INTERVAL_MS
-    : isLowPowerSleep
-      ? SLEEP_INTERVAL_MS
-      : CALM_INTERVAL_MS;
-
-  const elapsedMs = now - lastFrameMs;
-  if (elapsedMs < minInterval - 1) {
-    if (isActive) {
-      loopRafId = requestAnimationFrame(tick);
-    } else {
-      const waitMs = Math.max(16, Math.round(minInterval - elapsedMs));
-      loopTimerId = setTimeout(() => tick(performance.now()), waitMs);
-    }
+  const isActive = isActivelyAnimating();
+  const elapsedMs = Math.max(0, now - lastFrameMs);
+  if (isActive && !forceImmediateTick && elapsedMs < ACTIVE_INTERVAL_MS - 1) {
+    loopRafId = requestAnimationFrame(tick);
     return;
   }
 
+  forceImmediateTick = false;
   lastFrameMs = now;
-  const dt = Math.min(elapsedMs / 1000, 0.22);
-  state.time += dt;
+  const realDt = Math.min(elapsedMs / 1000, 60);
+  const animDt = Math.min(realDt, 0.12);
+  state.time += realDt;
 
   // Natural zero-jitter eye blinking + occasional cute double-blink during calm idle
   if (state.mode === 'idle' && !state.isDragging) {
-    state.blinkTimer -= dt;
+    state.blinkTimer -= realDt;
     if (state.blinkTimer <= 0) {
       if (state.isBlinking) {
         state.isBlinking = false;
@@ -2345,20 +2332,20 @@ function tick(now) {
 
   // Elastic squish & weeding pull-lean decay
   if (state.squish > 0.004) {
-    state.squishPhase += dt * 24;
-    state.squish *= Math.exp(-dt * 6.5);
+    state.squishPhase += animDt * 24;
+    state.squish *= Math.exp(-animDt * 6.5);
   } else {
     state.squish = 0;
   }
   if (Math.abs(state.pullLean) > 0.01) {
-    state.pullLean *= Math.exp(-dt * 8.0);
+    state.pullLean *= Math.exp(-animDt * 8.0);
   } else {
     state.pullLean = 0;
   }
 
   // Friend cameo timeline (Hachiware / Usagi)
   if (state.cameo) {
-    state.cameo.elapsed += dt;
+    state.cameo.elapsed += animDt;
     if (state.cameo.elapsed >= state.cameo.duration) {
       state.cameo = null;
     }
@@ -2372,24 +2359,35 @@ function tick(now) {
     state.mode !== 'pomodoro' &&
     !state.powerSave
   ) {
-    state.modeTimer -= dt;
+    state.modeTimer -= realDt;
     if (state.modeTimer <= 0) {
       pickNextQuietMode();
     }
   }
 
-  renderer.updateParticles(dt, state);
+  renderer.updateParticles(animDt, state);
   renderer.render(state);
 
-  // Schedule next frame: use rAF only when actively animating, low-power timer when calm/sleeping!
-  const stayActive =
-    !state.powerSave &&
-    (isActive || renderer.isTransitioning() || state.isBlinking || state.doubleBlinkPhase > 0);
-  if (stayActive) {
+  // Schedule next frame:
+  // - Active physics / FX: smooth 45 FPS via rAF
+  // - Calm / sleep / study / pochette / quiet-eat: sleep until exact next blink or mode transition!
+  if (isActivelyAnimating()) {
     loopRafId = requestAnimationFrame(tick);
   } else {
-    const nextDelay = isLowPowerSleep ? SLEEP_INTERVAL_MS : CALM_INTERVAL_MS;
-    loopTimerId = setTimeout(() => tick(performance.now()), Math.round(nextDelay));
+    let nextDelayMs = MAX_CALM_SLEEP_MS;
+    if (state.mode === 'idle' && !state.isDragging) {
+      nextDelayMs = Math.min(nextDelayMs, Math.max(25, Math.ceil(state.blinkTimer * 1000)));
+    }
+    if (
+      !isGuideActive() &&
+      state.weeds.length === 0 &&
+      !state.isDragging &&
+      state.mode !== 'pomodoro' &&
+      !state.powerSave
+    ) {
+      nextDelayMs = Math.min(nextDelayMs, Math.max(50, Math.ceil(state.modeTimer * 1000)));
+    }
+    loopTimerId = setTimeout(() => tick(performance.now()), nextDelayMs);
   }
 }
 

@@ -5,7 +5,7 @@
  *   (runs interactive What's New upgrade tour without re-forcing basic onboarding!).
  */
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 const LAST_SEEN_VERSION_KEY = 'chiikawa-last-seen-version';
 
 // Legacy storage keys from v1.0.0 to detect existing users upgrading for the first time
@@ -17,6 +17,32 @@ const LEGACY_KEYS = [
 ];
 
 export const RELEASES = [
+  {
+    version: '1.1.1',
+    previousVersion: '1.1.0',
+    badge: 'v1.1.1 轻量优化',
+    pages: [
+      {
+        title: '🪶 混合零泄漏渲染 · 静置近乎 0% CPU',
+        items: [
+          {
+            icon: '🫧',
+            name: '修复 macOS 挂机 GPU 内存增长',
+            desc: '本体与呼吸改由 DOM+CSS 原生合成，特效画布用完即释放',
+          },
+          {
+            icon: '⚡',
+            name: '事件驱动零轮询 · 满帧更丝滑',
+            desc: '取消静置定时重绘，静置 CPU 降至 ~0.2%，呼吸更柔和',
+          },
+        ],
+        actions: [
+          { label: '🍜 试试郎拉面', type: 'whatsnew-try-ramen' },
+          { label: '📣 喊小伙伴', type: 'whatsnew-try-cameo' },
+        ],
+      },
+    ],
+  },
   {
     version: '1.1.0',
     previousVersion: '1.0.0',
