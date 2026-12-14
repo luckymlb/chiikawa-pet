@@ -86,6 +86,8 @@ export function createDesktopBridge() {
   }
 
   const appWindow = getCurrentWindow();
+  const isWindows =
+    typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent || '');
 
   const subscribe = (eventName, cb) => {
     let unlistenFn = null;
@@ -110,7 +112,11 @@ export function createDesktopBridge() {
     },
     startLiftDrag() {
       invoke('begin_lift').catch(() => {});
-      appWindow.startDragging().catch(() => {});
+      // On Windows, Rust drives smooth 60Hz native cursor-delta drag directly (bypassing tao's
+      // broken async WM_NCLBUTTONDOWN stack-pointer bug on transparent WebView2 windows!).
+      if (!isWindows) {
+        appWindow.startDragging().catch(() => {});
+      }
     },
     setWalkState(walking, dir) {
       invoke('set_walk_state', {

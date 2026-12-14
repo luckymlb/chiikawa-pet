@@ -12,10 +12,24 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 #[cfg(not(target_os = "macos"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+#[cfg(target_os = "windows")]
+use tauri::PhysicalSize;
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl,
     WebviewWindowBuilder, WindowEvent,
 };
+
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+extern "system" {
+    fn GetAsyncKeyState(vkey: i32) -> i16;
+}
+
+#[cfg(target_os = "windows")]
+fn is_left_mouse_down() -> bool {
+    const VK_LBUTTON: i32 = 0x01;
+    unsafe { (GetAsyncKeyState(VK_LBUTTON) as u16 & 0x8000) != 0 }
+}
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 #[derive(Clone, Copy)]
@@ -73,7 +87,7 @@ impl Default for PetConfig {
             offwork_time: None,
             desk_mode: false,
             desk_char: "chiikawa".to_string(),
-            lang: "zh-CN".to_string(),
+            lang: String::new(),
         }
     }
 }
@@ -118,6 +132,10 @@ struct SharedMotion {
     lift_moved: AtomicBool,
     last_move_ms: AtomicU64,
     lift_start_ms: AtomicU64,
+    #[cfg(target_os = "windows")]
+    drag_offset_x: AtomicI32,
+    #[cfg(target_os = "windows")]
+    drag_offset_y: AtomicI32,
 }
 
 struct PendingPanelShow {
@@ -270,33 +288,61 @@ fn apply_window_dimensions(app: &AppHandle, size_key: &str, desk_mode: bool, emi
         let old_pos = win.outer_position().ok();
         let old_size = win.outer_size().ok();
         let scale = win.scale_factor().unwrap_or(1.0);
+        let new_pw = (preset.width as f64 * scale).round() as i32;
+        let new_ph = (preset.height as f64 * scale).round() as i32;
 
-        let _ = win.set_size(LogicalSize::new(preset.width as f64, preset.height as f64));
-
-        if let (Some(pos), Some(sz)) = (old_pos, old_size) {
-            let new_pw = (preset.width as f64 * scale).round() as i32;
-            let new_ph = (preset.height as f64 * scale).round() as i32;
-            let nx = pos.x + (sz.width as i32 - new_pw) / 2;
-            let ny = pos.y + (sz.height as i32 - new_ph);
-            let (fx, fy) = if is_on_any_monitor(app, nx, ny, new_pw, new_ph) {
-                (nx, ny)
+        let (fx, fy) = if let (Some(pos), Some(sz)) = (old_pos, old_size) {
+            if pos.x > -10000 && pos.y > -10000 {
+                let nx = pos.x + (sz.width as i32 - new_pw) / 2;
+                let ny = pos.y + (sz.height as i32 - new_ph);
+                if is_on_any_monitor(app, nx, ny, new_pw, new_ph) {
+                    (nx, ny)
+                } else {
+                    default_bottom_right(app, preset.width as i32, preset.height as i32)
+                }
             } else {
                 default_bottom_right(app, preset.width as i32, preset.height as i32)
-            };
-            let _ = win.set_position(PhysicalPosition::new(fx, fy));
-
-            let state = app.state::<AppState>();
-            if let Ok(mut cfg) = state.config.lock() {
-                cfg.size_key = preset.key.to_string();
-                cfg.desk_mode = desk_mode;
-                cfg.x = Some(fx);
-                cfg.y = Some(fy);
-                save_config(app, &cfg);
-            };
-            sync_size_checkmarks(&state, preset.key);
-            if emit_size {
-                emit_cmd(app, "size-changed", serde_json::json!(preset.key));
             }
+        } else {
+            default_bottom_right(app, preset.width as i32, preset.height as i32)
+        };
+
+        let app_main = app.clone();
+        #[allow(unused_variables)]
+        let logical_w = preset.width as f64;
+        #[allow(unused_variables)]
+        let logical_h = preset.height as f64;
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = app_main.get_webview_window("main") {
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = w.set_resizable(true);
+                    let _ = w.set_size(PhysicalSize::new(
+                        new_pw.max(100) as u32,
+                        new_ph.max(100) as u32,
+                    ));
+                    let _ = w.set_position(PhysicalPosition::new(fx, fy));
+                    let _ = w.set_resizable(false);
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = w.set_size(LogicalSize::new(logical_w, logical_h));
+                    let _ = w.set_position(PhysicalPosition::new(fx, fy));
+                }
+            }
+        });
+
+        let state = app.state::<AppState>();
+        if let Ok(mut cfg) = state.config.lock() {
+            cfg.size_key = preset.key.to_string();
+            cfg.desk_mode = desk_mode;
+            cfg.x = Some(fx);
+            cfg.y = Some(fy);
+            save_config(app, &cfg);
+        };
+        sync_size_checkmarks(&state, preset.key);
+        if emit_size {
+            emit_cmd(app, "size-changed", serde_json::json!(preset.key));
         }
     }
 }
@@ -942,11 +988,19 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
                 emit_cmd(app, "desk-quit-anim", serde_json::json!(null));
                 let app_clone = app.clone();
                 thread::spawn(move || {
-                    thread::sleep(Duration::from_millis(1450));
-                    app_clone.exit(0);
+                    thread::sleep(Duration::from_millis(1350));
+                    let app_main = app_clone.clone();
+                    let _ = app_clone.run_on_main_thread(move || {
+                        app_main.exit(0);
+                    });
+                    // Guaranteed exit fallback on Windows if Win32 hook / WebView2 teardown stalls
+                    thread::sleep(Duration::from_millis(350));
+                    std::process::exit(0);
                 });
             } else {
                 app.exit(0);
+                #[cfg(target_os = "windows")]
+                std::process::exit(0);
             }
         }
         _ => {}
@@ -976,6 +1030,19 @@ fn begin_lift(app: AppHandle, state: State<'_, AppState>) {
     state.motion.lift_moved.store(false, Ordering::Relaxed);
     state.motion.lift_start_ms.store(now, Ordering::Relaxed);
     state.motion.last_move_ms.store(now, Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    if let Some(win) = app.get_webview_window("main") {
+        if let (Ok(cursor), Ok(pos)) = (app.cursor_position(), win.outer_position()) {
+            state
+                .motion
+                .drag_offset_x
+                .store(cursor.x.round() as i32 - pos.x, Ordering::Relaxed);
+            state
+                .motion
+                .drag_offset_y
+                .store(cursor.y.round() as i32 - pos.y, Ordering::Relaxed);
+        }
+    }
     state.motion.is_lifted.store(true, Ordering::Relaxed);
 }
 
@@ -1231,6 +1298,8 @@ fn get_system_idle_secs() -> f64 {
 #[tauri::command]
 fn exit_app(app: AppHandle) {
     app.exit(0);
+    #[cfg(target_os = "windows")]
+    std::process::exit(0);
 }
 
 #[tauri::command]
@@ -1424,7 +1493,12 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
             let overlay_open = motion.overlay_open.load(Ordering::Relaxed);
             let active_hover = last_hover || overlay_open;
 
-            let sleep_ms = if walking || lifted || active_hover {
+            let sleep_ms = if lifted {
+                #[cfg(target_os = "windows")]
+                { 16 }
+                #[cfg(not(target_os = "windows"))]
+                { 33 }
+            } else if walking || active_hover {
                 33
             } else if power_save {
                 140
@@ -1437,30 +1511,64 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 break;
             };
 
-            // 1. Accurate Lift-Drop Detection + WorkArea Bottom Magnetic Snap
+            // 1. Accurate Lift-Drop Detection + 60Hz Native Drag on Windows + WorkArea Bottom Magnetic Snap
             if lifted {
-                let now = now_ms();
-                let moved = motion.lift_moved.load(Ordering::Relaxed);
-                let since_move = now.saturating_sub(motion.last_move_ms.load(Ordering::Relaxed));
-                let since_start = now.saturating_sub(motion.lift_start_ms.load(Ordering::Relaxed));
-
-                let finished = (moved && since_move >= 180) || (!moved && since_start >= 600);
-                if finished {
+                #[cfg(target_os = "windows")]
+                {
+                    if is_left_mouse_down() {
+                        if let Ok(cursor) = app.cursor_position() {
+                            let ox = motion.drag_offset_x.load(Ordering::Relaxed);
+                            let oy = motion.drag_offset_y.load(Ordering::Relaxed);
+                            let nx = cursor.x.round() as i32 - ox;
+                            let ny = cursor.y.round() as i32 - oy;
+                            let _ = win.set_position(PhysicalPosition::new(nx, ny));
+                            motion.lift_moved.store(true, Ordering::Relaxed);
+                            motion.last_move_ms.store(now_ms(), Ordering::Relaxed);
+                        }
+                        continue;
+                    }
                     motion.is_lifted.store(false, Ordering::Relaxed);
                     let snapped = maybe_magnetic_snap_bottom(&app);
                     if !snapped {
                         if let Ok(pos) = win.outer_position() {
-                            let st = app.state::<AppState>();
-                            if let Ok(mut c) = st.config.lock() {
-                                c.x = Some(pos.x);
-                                c.y = Some(pos.y);
-                                save_config(&app, &c);
-                            };
+                            if pos.x > -10000 && pos.y > -10000 {
+                                let st = app.state::<AppState>();
+                                if let Ok(mut c) = st.config.lock() {
+                                    c.x = Some(pos.x);
+                                    c.y = Some(pos.y);
+                                    save_config(&app, &c);
+                                };
+                            }
                         }
                     }
                     let _ = app.emit_to("main", "pet-dropped", snapped);
+                    continue;
                 }
-                continue;
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let now = now_ms();
+                    let moved = motion.lift_moved.load(Ordering::Relaxed);
+                    let since_move = now.saturating_sub(motion.last_move_ms.load(Ordering::Relaxed));
+                    let since_start = now.saturating_sub(motion.lift_start_ms.load(Ordering::Relaxed));
+
+                    let finished = (moved && since_move >= 180) || (!moved && since_start >= 600);
+                    if finished {
+                        motion.is_lifted.store(false, Ordering::Relaxed);
+                        let snapped = maybe_magnetic_snap_bottom(&app);
+                        if !snapped {
+                            if let Ok(pos) = win.outer_position() {
+                                let st = app.state::<AppState>();
+                                if let Ok(mut c) = st.config.lock() {
+                                    c.x = Some(pos.x);
+                                    c.y = Some(pos.y);
+                                    save_config(&app, &c);
+                                };
+                            }
+                        }
+                        let _ = app.emit_to("main", "pet-dropped", snapped);
+                    }
+                    continue;
+                }
             }
 
             // 2. Smooth Rust-Driven Horizontal Roaming within `work_area()`
@@ -1545,7 +1653,14 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
             } else {
                 let focus_on = motion.focus_active.load(Ordering::Relaxed);
                 let h = point_hits_pet(nx, ny, last_hover, focus_on, desk_mode);
-                (h, !h)
+                // On Windows, toggling set_ignore_cursor_events(true/false) mutates WS_EX_LAYERED on a
+                // DirectComposition WebView2 window, causing DWM to drop the surface (pet disappears!).
+                // Keep ignore_cursor_events = false during normal Windows hover (only toggle when explicitly locked).
+                #[cfg(target_os = "windows")]
+                let ignore = false;
+                #[cfg(not(target_os = "windows"))]
+                let ignore = !h;
+                (h, ignore)
             };
 
             if last_ignore != Some(should_ignore) {
@@ -1639,6 +1754,10 @@ pub fn run() {
                 lift_moved: AtomicBool::new(false),
                 last_move_ms: AtomicU64::new(0),
                 lift_start_ms: AtomicU64::new(0),
+                #[cfg(target_os = "windows")]
+                drag_offset_x: AtomicI32::new(0),
+                #[cfg(target_os = "windows")]
+                drag_offset_y: AtomicI32::new(0),
             });
 
             app.manage(AppState {
@@ -1688,6 +1807,10 @@ pub fn run() {
                 let move_motion = motion.clone();
                 win.on_window_event(move |event| {
                     if let WindowEvent::Moved(pos) = event {
+                        // Ignore Windows minimized sentinel coordinates (-32000, -32000)
+                        if pos.x <= -10000 || pos.y <= -10000 {
+                            return;
+                        }
                         if move_motion.is_lifted.load(Ordering::Relaxed) {
                             move_motion.lift_moved.store(true, Ordering::Relaxed);
                             move_motion.last_move_ms.store(now_ms(), Ordering::Relaxed);
@@ -1745,7 +1868,17 @@ pub fn run() {
                     } = event
                     {
                         if let Some(win) = tray.app_handle().get_webview_window("main") {
+                            let always_on_top = tray
+                                .app_handle()
+                                .state::<AppState>()
+                                .config
+                                .lock()
+                                .ok()
+                                .map(|c| c.always_on_top)
+                                .unwrap_or(true);
+                            let _ = win.unminimize();
                             let _ = win.show();
+                            let _ = win.set_always_on_top(always_on_top);
                             let _ = win.set_focus();
                         }
                     }

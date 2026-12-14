@@ -1,6 +1,6 @@
 {
   "name": "chiikawa-pet",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Ultra-lightweight Nagano-style Chiikawa Desktop Pet for macOS & Windows (Tauri 2)",
   "private": true,
   "type": "module",

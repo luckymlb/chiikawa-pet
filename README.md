@@ -12,7 +12,7 @@
 [![Size](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E5%8C%85-~2--4MB-88c999?style=flat-square)](#%EF%B8%8F-%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85)
 [![Lightweight](https://img.shields.io/badge/%E8%B5%84%E6%BA%90%E5%8D%A0%E7%94%A8-%E6%9E%81%E4%BD%8E%E5%86%85%E5%AD%98%20%7C%20%E9%9D%99%E7%BD%AECPU%3C1%25-ffb3c6?style=flat-square)](#-极低资源与内存占用)
 
-[⬇️ 前往 Releases 直接下载](https://github.com/luckymlb/chiikawa-pet/releases/latest) · [🆕 v1.2.0 更新日志](./CHANGELOG.md) · [✨ 核心玩法](#-核心玩法与特色) · [⚡ 资源与内存占用](#-极低资源与内存占用) · [🛠 本地开发与打包](#-本地开发与打包)
+[⬇️ 前往 Releases 直接下载](https://github.com/luckymlb/chiikawa-pet/releases/latest) · [🆕 v1.2.1 更新日志](./CHANGELOG.md) · [✨ 核心玩法](#-核心玩法与特色) · [⚡ 资源与内存占用](#-极低资源与内存占用) · [🛠 本地开发与打包](#-本地开发与打包)
 
 </div>
 
@@ -43,9 +43,9 @@
 
 | 平台 | 推荐安装包 | 说明 |
 | --- | --- | --- |
-| **macOS (Apple Silicon / M 芯片)** | `Chiikawa-Pet-v1.2.0-macOS-aarch64.dmg` | 双击挂载后拖入「应用程序」即可（约 3.3 MB） |
-| **Windows (64位 · 安装版)** | `Chiikawa-Pet-v1.2.0-Windows-x64-Setup.exe` | 中文安装向导，支持快捷方式与卸载（约 4.8 MB） |
-| **Windows (64位 · 绿色便携版)** | `Chiikawa-Pet-v1.2.0-Windows-x64-Portable.exe` | 无需安装，双击即运行（约 5.2 MB） |
+| **macOS (Apple Silicon / M 芯片)** | `Chiikawa-Pet-v1.2.1-macOS-aarch64.dmg` | 双击挂载后拖入「应用程序」即可（约 3.6 MB） |
+| **Windows (64位 · 安装版)** | `Chiikawa-Pet-v1.2.1-Windows-x64-Setup.exe` | 中文安装向导，支持快捷方式与卸载（约 5.0 MB） |
+| **Windows (64位 · 绿色便携版)** | `Chiikawa-Pet-v1.2.1-Windows-x64-Portable.exe` | 无需安装，双击即运行（约 5.5 MB） |
 
 > 💡 **macOS 首次打开提示「已损坏 / 无法验证开发者」？**  
 > 因为开源个人应用未购买苹果开发者签名，在终端执行一次以下命令即可正常打开：

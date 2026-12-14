@@ -280,6 +280,8 @@ function setDeskMode(enabled, playEntrance = true, notifyRust = true) {
     deskStage.activate(state.deskChar, playEntrance);
     if (notifyRust) {
       desktop.setDeskMode(true, state.deskChar);
+      setTimeout(() => deskStage._syncScale(), 140);
+      setTimeout(() => deskStage._syncScale(), 320);
     }
     if (isDesktop) {
       desktop.getInputStatus().then((granted) => {
@@ -482,6 +484,9 @@ desktop.getInitialConfig().then((cfg) => {
   state.deskChar = cfg.desk_char || 'chiikawa';
   if (cfg.lang === 'zh-TW' || cfg.lang === 'zh-CN') {
     setAppLang(cfg.lang, false);
+  } else {
+    // First launch: sync auto-detected OS/browser language (e.g. zh-TW on Taiwan Windows) to Rust Tray Menu!
+    desktop.syncState({ lang: getLang() });
   }
   audio.setEnabled(Boolean(cfg.sound_enabled));
   syncDockStateUI();
@@ -2360,6 +2365,15 @@ btnPrefSize.addEventListener('click', async () => {
   }
   savePrefs({ sizeKey: state.sizeKey });
   syncDockStateUI();
+  // Explicitly refresh scale after window resize (guards against Windows WebView2 delayed ResizeObserver)
+  const syncVisualScale = () => {
+    renderer.resize();
+    deskStage._syncScale();
+    wakeRenderLoop();
+  };
+  syncVisualScale();
+  setTimeout(syncVisualScale, 120);
+  setTimeout(syncVisualScale, 280);
   say(`📐 已切换为${SIZE_LABELS[state.sizeKey] || '经典'}`, 1400);
 });
 
@@ -2576,6 +2590,13 @@ desktop.onCommand((cmd, payload) => {
       savePrefs({ sizeKey: state.sizeKey });
       syncDockStateUI();
       updateOverlayLock();
+      renderer.resize();
+      deskStage._syncScale();
+      setTimeout(() => {
+        renderer.resize();
+        deskStage._syncScale();
+        wakeRenderLoop();
+      }, 140);
       break;
     case 'fortune':
       openDailyFortune(false);

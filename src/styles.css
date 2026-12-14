@@ -896,6 +896,10 @@ body:not(.is-desktop) .mini-dock {
   transition: background 0.14s ease, border-color 0.14s ease;
 }
 
+.pop-toggle-row.hidden {
+  display: none !important;
+}
+
 .pop-toggle-row:hover,
 .pop-toggle-row.is-hovered {
   background: #ffeef2;
@@ -2100,7 +2104,7 @@ body:not(.is-desktop) .mini-dock {
 /* Exit 「蹬桌下班!!」: kicks desk & rockets right off-screen! */
 .desk-scene.is-offwork .desk-char-wrap,
 .desk-scene.is-offwork .desk-chair-wrap {
-  transition: transform 0.85s cubic-bezier(0.32, 0, 0.22, 1), opacity 0.55s ease 0.35s;
+  transition: transform 1.05s cubic-bezier(0.28, 0, 0.2, 1), opacity 0.45s ease 0.65s;
 }
 
 .desk-scene.is-offwork.kick-go .desk-char-wrap {

@@ -5,7 +5,7 @@
  *   (runs interactive What's New upgrade tour without re-forcing basic onboarding!).
  */
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 const LAST_SEEN_VERSION_KEY = 'chiikawa-last-seen-version';
 
 // Legacy storage keys from v1.0.0 to detect existing users upgrading for the first time
@@ -18,9 +18,10 @@ const LEGACY_KEYS = [
 
 export const RELEASES = [
   {
-    version: '1.2.0',
-    previousVersion: '1.1.1',
-    badge: 'v1.2.0 工位打工版',
+    version: '1.2.1',
+    previousVersion: '1.2.0',
+    badge: 'v1.2.1 工位打工版',
+    silentPatchFrom: ['1.2.0'],
     pages: [
       {
         title: '① ⌨️ 全新工位打工模式',
