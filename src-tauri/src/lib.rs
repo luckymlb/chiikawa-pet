@@ -26,8 +26,8 @@ const SIZE_PRESETS: [SizePreset; 3] = [
     SizePreset { key: "large", width: 280, height: 306 },
 ];
 
-const PANEL_LOGICAL_W: u32 = 224;
-const PANEL_LOGICAL_H: u32 = 236;
+const PANEL_LOGICAL_W: u32 = 232;
+const PANEL_LOGICAL_H: u32 = 268;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -806,8 +806,8 @@ fn open_card_panel(
 
     let panel_w_px = (PANEL_LOGICAL_W as f64 * scale).round() as i32;
     let panel_h_px = (PANEL_LOGICAL_H as f64 * scale).round() as i32;
-    // Tuck snugly into Chiikawa's transparent outer margin so the manga pointer arrow sits right next to Chiikawa!
-    let tuck_px = (14.0 * scale).round() as i32;
+    // Tuck slightly into Chiikawa's transparent outer margin so the manga pointer arrow points right beside Chiikawa without ever touching it!
+    let tuck_px = (8.0 * scale).round() as i32;
 
     let (side, px, py) = if let Some(mon) = &monitor {
         let wa = mon.work_area();
@@ -857,6 +857,7 @@ fn open_card_panel(
         serde_json::json!({ "card": card, "side": side, "data": data }),
     );
     let _ = panel.show();
+    let _ = panel.set_position(PhysicalPosition::new(px, py));
     let _ = panel.set_focus();
 
     side.to_string()
@@ -1062,7 +1063,8 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
             }
 
             // 2. Smooth Rust-Driven Horizontal Roaming within `work_area()`
-            if walking && !power_save {
+            // Never walk while any popover or side card (`panel`) is open!
+            if walking && !power_save && !overlay_open {
                 if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
                     let scale = win.scale_factor().unwrap_or(1.0);
                     let dir = motion.walk_dir.load(Ordering::Relaxed) as f64;

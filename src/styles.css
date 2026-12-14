@@ -55,7 +55,7 @@ body.is-desktop .web-only {
 
 .side-column {
   display: none;
-  width: 224px;
+  width: 232px;
   height: 100%;
   flex-shrink: 0;
   padding: 6px 14px 6px 8px;
@@ -1059,12 +1059,9 @@ body:not(.is-desktop) .mini-dock {
 .whatsnew-card,
 .offwork-card {
   position: relative;
-  width: 198px;
+  width: 204px;
   max-width: 100%;
-  max-height: calc(100% - 6px);
-  overflow-y: auto;
-  scrollbar-width: none;
-  padding: 7px 8px 8px;
+  padding: 8px 9px 9px;
   border-radius: 13px;
   background: linear-gradient(160deg, #fffdf9 0%, #fff2f5 100%);
   border: 2px solid var(--ink);

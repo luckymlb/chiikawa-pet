@@ -21,19 +21,20 @@ export const RELEASES = [
     version: '1.1.1',
     previousVersion: '1.1.0',
     badge: 'v1.1.1 轻量优化',
+    silentPatchFrom: ['1.1.0'],
     pages: [
       {
-        title: '🪶 混合零泄漏渲染 · 静置近乎 0% CPU',
+        title: '🪶 零泄漏渲染 · 更轻更顺滑',
         items: [
           {
             icon: '🫧',
-            name: '修复 macOS 挂机 GPU 内存增长',
-            desc: '本体与呼吸改由 DOM+CSS 原生合成，特效画布用完即释放',
+            name: '修复 macOS 挂机内存增长',
+            desc: '本体改由 DOM+CSS 原生合成，特效画布用完即释放',
           },
           {
             icon: '⚡',
-            name: '事件驱动零轮询 · 满帧更丝滑',
-            desc: '取消静置定时重绘，静置 CPU 降至 ~0.2%，呼吸更柔和',
+            name: '静置近乎 0% CPU · 呼吸更柔和',
+            desc: '取消静置定时轮询，按事件唤醒且原生满帧呼吸',
           },
         ],
         actions: [
@@ -140,7 +141,8 @@ function hasAnyLegacyData() {
 /**
  * Determines what startup experience to show:
  * - 'onboarding': brand-new user (never used v1.0.0) -> run full 5-step interactive onboarding
- * - 'upgrade': returning user upgrading from an older version (e.g. v1.0.0 -> v1.1.0) -> show What's New tour
+ * - 'upgrade-silent': patch release (e.g. v1.1.0 -> v1.1.1) -> zero intrusive popup, just a tiny speech toast!
+ * - 'upgrade': returning user upgrading across feature releases (e.g. v1.0.0 -> v1.1.x) -> show What's New tour
  * - 'none': already seen APP_VERSION -> stay completely quiet!
  */
 export function detectStartupExperience() {
@@ -148,7 +150,11 @@ export function detectStartupExperience() {
   if (seen === APP_VERSION) {
     return { kind: 'none', fromVersion: seen };
   }
+  const latest = getLatestRelease();
   if (seen) {
+    if (Array.isArray(latest.silentPatchFrom) && latest.silentPatchFrom.includes(seen)) {
+      return { kind: 'upgrade-silent', fromVersion: seen };
+    }
     return { kind: 'upgrade', fromVersion: seen };
   }
   if (hasAnyLegacyData()) {

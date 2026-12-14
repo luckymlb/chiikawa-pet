@@ -361,7 +361,9 @@ function syncRustWalk() {
     !state.powerSave &&
     !state.isDragging &&
     state.weeds.length === 0 &&
-    !isGuideActive();
+    !isGuideActive() &&
+    !activeExternalCard &&
+    !hasOpenOverlay();
   desktop.setWalkState(walking, state.facing);
 }
 
@@ -487,6 +489,10 @@ function pickNextQuietMode() {
   }
   if (state.weeds.length > 0) {
     setMode('idle', 60, null);
+    return;
+  }
+  if (activeExternalCard || hasOpenOverlay()) {
+    setMode('idle', 45, null);
     return;
   }
   if (focusRemainingSec > 0) {
@@ -1246,6 +1252,7 @@ desktop.onPanelClosed(() => {
   if (activeExternalCard) {
     activeExternalCard = '';
     syncDockStateUI();
+    updateOverlayLock();
   }
 });
 
@@ -2401,6 +2408,13 @@ try {
     setTimeout(() => {
       if (!state.powerSave) startOnboarding();
     }, 550);
+  } else if (startup.kind === 'upgrade-silent') {
+    markCurrentVersionSeen();
+    setTimeout(() => {
+      if (!state.powerSave) {
+        say(`✨ 已更新至 v${APP_VERSION}，更轻更省内存♪`, 3200);
+      }
+    }, 750);
   } else if (startup.kind === 'upgrade') {
     setTimeout(() => {
       if (!state.powerSave) openWhatsNewTour(startup.fromVersion);
