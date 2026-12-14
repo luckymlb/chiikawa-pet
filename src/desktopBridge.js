@@ -48,6 +48,9 @@ export function createDesktopBridge() {
       },
       exitApp() {},
       restartApp() {},
+      async setAppLang(lang) {
+        return lang;
+      },
       syncState() {},
       onCommand() {
         return () => {};
@@ -192,6 +195,13 @@ export function createDesktopBridge() {
     },
     restartApp() {
       invoke('restart_app').catch(() => {});
+    },
+    async setAppLang(lang) {
+      try {
+        return await invoke('set_app_lang', { lang: String(lang || 'zh-CN') });
+      } catch {
+        return null;
+      }
     },
     syncState(patch) {
       invoke('sync_pet_state', { patch }).catch(() => {});

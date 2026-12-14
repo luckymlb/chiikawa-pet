@@ -5,11 +5,15 @@ All notable changes to **Chiikawa Pet（吉伊桌宠）** are documented here.
 ## [1.2.1] - 2026-12-14
 
 ### Fixed (Windows 端关键体验修复)
-- **修复 Windows 鼠标移开后吉伊突然“消失”的问题**：Windows 下动态切换 `set_ignore_cursor_events` 会修改 WebView2 DirectComposition 透明窗口的 `WS_EX_LAYERED` 样式，导致 DWM 丢帧变透明消失；现改为 Windows 正常悬停时不再切换 `WS_EX_LAYERED`（仅在手动开启穿透锁定时切换），同时过滤 Windows 最小化哨兵坐标 `(-32000, -32000)` 并在点击托盘图标时自动 `unminimize + show + 置顶恢复`。
+- **修复 Windows 鼠标移开后吉伊突然“消失”的问题**：Windows 下动态切换 `set_ignore_cursor_events` 会修改 WebView2 DirectComposition 透明窗口的 `WS_EX_LAYERED` 样式，导致 DWM 丢帧变透明消失；现改为 Windows 全生命周期彻底禁用 `set_ignore_cursor_events`（防误触锁定亦改用纯交互锁定），同时过滤 Windows 最小化哨兵坐标 `(-32000, -32000)` 并在点击托盘图标、单实例唤醒及「回到右下角」时自动 `unminimize + show + 置顶恢复`。
 - **修复 Windows 无法拖动移动的问题**：绕过 `tao` Win32 `startDragging()` 异步 `WM_NCLBUTTONDOWN` 在透明无边框 WebView2 上失效的问题，改为 Rust 主循环内基于 `GetAsyncKeyState(VK_LBUTTON)` 的 **60Hz 原生跟手拖动 + 松手即刻贴边吸附**，原皮与工位模式均可丝滑自由拖动。
 - **修复 Windows 切换宠物大小无变化的问题**：主线程内按 `set_resizable(true) → set_size(PhysicalSize) → set_position → set_resizable(false)` 原子执行，并在切尺寸及切工位模式后显式刷新 `--pet-scale` / `--desk-scale`，彻底解决高 DPI Windows 上 WebView2 视口未同步缩放的问题。
 - **修复 Windows 工位模式点「退出吉伊桌宠」卡在「下班！」空键盘不退出的问题**：将延迟退出派发至主线程执行并增加进程退出兜底，同时优化蹬桌飞出缓动节奏（1.05s 滑出、延迟淡出），下班退场清晰可爱且干净退出不残留。
-- **细节修复**：修复繁体中文 Windows 首次启动时系统托盘菜单仍显示简体中文的问题，并修复非工位模式下 `⚙️` 面板多显示「全局敲键同步」行的问题。
+- **修复 Windows 点开侧边副窗可能死锁及销毁竞争的问题**：`open_card_panel` 改为 `async fn` 避免 WebView2 在 Win32 主线程同步建窗死锁，关闭 15 秒后的自动 `panel.destroy()` 也统一派发到主线程安全销毁。
+- **加固 Windows 全局键鼠钩子零卡顿**：`WH_KEYBOARD_LL` / `WH_MOUSE_LL` 回调改为纳秒级非阻塞 `sync_channel::try_send` 交由独立线程异步派发，彻底杜绝全系统输入卡顿与 Windows 超时静默摘钩。
+- **修复 Windows 重启恢复尺寸、防误触锁定隐身及最小化唤醒**：启动 `setup()` 同步使用 Windows 专用缩放流程；Windows 防误触锁定改用纯交互锁定避免 `WS_EX_LAYERED` 导致吉伊隐身；单实例唤醒与「回到右下角」统一先 `unminimize() + show() + 置顶恢复`。
+- **修复切换繁體中文后重启恢复为简体及托盘菜单不同步的问题**：新增独立 `set_app_lang` 原生持久化命令并将 `rebuild_tray_menu` 派发至主线程执行，确保无论从 `⚙️` 面板、升级引导还是系统托盘切换繁简，重启后界面与托盘菜单均稳定保持所选语言（繁体系统首次启动也会自动同步托盘为繁体）。
+- **细节修复**：修复非工位模式下 `⚙️` 面板多显示「全局敲键同步」行的问题。
 
 ## [1.2.0] - 2026-12-14
 

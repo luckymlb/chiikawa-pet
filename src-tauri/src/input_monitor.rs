@@ -2,7 +2,6 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 /// Cross-platform zero-dependency passive global input monitor for Desk Mode.
@@ -104,7 +103,7 @@ pub fn start_global_input_monitor(app: AppHandle, desk_active: Arc<AtomicBool>) 
 mod macos {
     use super::*;
     use std::sync::atomic::{AtomicPtr, AtomicU64};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     const K_CG_SESSION_EVENT_TAP: u32 = 1;
     const K_CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
@@ -403,9 +402,16 @@ mod windows {
     }
 
     use std::sync::atomic::AtomicU32;
+    use std::sync::mpsc::{sync_channel, SyncSender};
+    use std::sync::Mutex;
+
+    enum WinInputEvent {
+        Key(&'static str, &'static str),
+        Mouse(&'static str),
+    }
 
     struct WinContext {
-        app: AppHandle,
+        tx: Mutex<SyncSender<WinInputEvent>>,
         desk_active: Arc<AtomicBool>,
         last_key_ms: AtomicU32,
         last_vk: AtomicU32,
@@ -493,9 +499,10 @@ mod windows {
                         ctx.last_key_ms.store(now, Ordering::Relaxed);
                         ctx.last_vk.store(info.vk_code, Ordering::Relaxed);
                         let (key, zone) = map_vk(info.vk_code);
-                        let _ = ctx
-                            .app
-                            .emit_to("main", "global-key", GlobalKeyPayload { key, zone });
+                        // Non-blocking try_lock + try_send (<50ns): NEVER block OS input pipeline or trigger LowLevelHooksTimeout!
+                        if let Ok(tx) = ctx.tx.try_lock() {
+                            let _ = tx.try_send(WinInputEvent::Key(key, zone));
+                        }
                     }
                 }
             }
@@ -512,11 +519,9 @@ mod windows {
                     if now.wrapping_sub(prev_t) >= 45 {
                         ctx.last_mouse_ms.store(now, Ordering::Relaxed);
                         let button = if w_param == WM_LBUTTONDOWN { "left" } else { "right" };
-                        let _ = ctx.app.emit_to(
-                            "main",
-                            "global-mouse",
-                            GlobalMousePayload { button },
-                        );
+                        if let Ok(tx) = ctx.tx.try_lock() {
+                            let _ = tx.try_send(WinInputEvent::Mouse(button));
+                        }
                     }
                 }
             }
@@ -525,12 +530,26 @@ mod windows {
     }
 
     pub fn run_monitor(app: AppHandle, desk_active: Arc<AtomicBool>) {
+        let (tx, rx) = sync_channel::<WinInputEvent>(32);
         let _ = WIN_CTX.set(WinContext {
-            app,
+            tx: Mutex::new(tx),
             desk_active,
             last_key_ms: AtomicU32::new(0),
             last_vk: AtomicU32::new(0),
             last_mouse_ms: AtomicU32::new(0),
+        });
+        // Dedicated emitter thread keeps WH_KEYBOARD_LL / WH_MOUSE_LL callbacks 100% wait-free!
+        thread::spawn(move || {
+            for ev in rx {
+                match ev {
+                    WinInputEvent::Key(key, zone) => {
+                        let _ = app.emit_to("main", "global-key", GlobalKeyPayload { key, zone });
+                    }
+                    WinInputEvent::Mouse(button) => {
+                        let _ = app.emit_to("main", "global-mouse", GlobalMousePayload { button });
+                    }
+                }
+            }
         });
         unsafe {
             let _kh = SetWindowsHookExW(WH_KEYBOARD_LL, kb_hook, std::ptr::null_mut(), 0);

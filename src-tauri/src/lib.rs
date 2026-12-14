@@ -12,11 +12,13 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 #[cfg(not(target_os = "macos"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+#[cfg(not(target_os = "windows"))]
+use tauri::LogicalSize;
 #[cfg(target_os = "windows")]
 use tauri::PhysicalSize;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
 };
 
 #[cfg(target_os = "windows")]
@@ -106,7 +108,8 @@ where
     Deserialize::deserialize(deserializer).map(Some)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
+#[serde(default)]
 struct StatePatch {
     roam_enabled: Option<bool>,
     sound_enabled: Option<bool>,
@@ -151,6 +154,7 @@ struct AppState {
     config: Mutex<PetConfig>,
     motion: Arc<SharedMotion>,
     panel_pending: Mutex<Option<PendingPanelShow>>,
+    panel_creating: AtomicBool,
     panel_destroy_gen: Arc<AtomicU64>,
     desk_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     roam_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -266,15 +270,22 @@ fn hide_card_panel_window(app: &AppHandle) {
     if let Some(panel) = app.get_webview_window("panel") {
         let _ = panel.hide();
         // Auto-destroy hidden panel WebView after 15s idle so long desktop sessions run with only 1 WebView!
+        // Dispatched onto the main UI thread so Windows WebView2 COM teardown is 100% thread-safe.
         let gen = state.panel_destroy_gen.fetch_add(1, Ordering::Relaxed) + 1;
         let gen_ref = state.panel_destroy_gen.clone();
         let app_clone = app.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_secs(15));
             if gen_ref.load(Ordering::Relaxed) == gen {
-                if let Some(p) = app_clone.get_webview_window("panel") {
-                    let _ = p.destroy();
-                }
+                let app_main = app_clone.clone();
+                let gen_main = gen_ref.clone();
+                let _ = app_clone.run_on_main_thread(move || {
+                    if gen_main.load(Ordering::Relaxed) == gen {
+                        if let Some(p) = app_main.get_webview_window("panel") {
+                            let _ = p.destroy();
+                        }
+                    }
+                });
             }
         });
     }
@@ -307,11 +318,22 @@ fn apply_window_dimensions(app: &AppHandle, size_key: &str, desk_mode: bool, emi
             default_bottom_right(app, preset.width as i32, preset.height as i32)
         };
 
+        let state = app.state::<AppState>();
+        if let Ok(mut cfg) = state.config.lock() {
+            cfg.size_key = preset.key.to_string();
+            cfg.desk_mode = desk_mode;
+            cfg.x = Some(fx);
+            cfg.y = Some(fy);
+            save_config(app, &cfg);
+        };
+        sync_size_checkmarks(&state, preset.key);
+
         let app_main = app.clone();
         #[allow(unused_variables)]
         let logical_w = preset.width as f64;
         #[allow(unused_variables)]
         let logical_h = preset.height as f64;
+        let preset_key = preset.key;
         let _ = app.run_on_main_thread(move || {
             if let Some(w) = app_main.get_webview_window("main") {
                 #[cfg(target_os = "windows")]
@@ -330,20 +352,10 @@ fn apply_window_dimensions(app: &AppHandle, size_key: &str, desk_mode: bool, emi
                     let _ = w.set_position(PhysicalPosition::new(fx, fy));
                 }
             }
+            if emit_size {
+                emit_cmd(&app_main, "size-changed", serde_json::json!(preset_key));
+            }
         });
-
-        let state = app.state::<AppState>();
-        if let Ok(mut cfg) = state.config.lock() {
-            cfg.size_key = preset.key.to_string();
-            cfg.desk_mode = desk_mode;
-            cfg.x = Some(fx);
-            cfg.y = Some(fy);
-            save_config(app, &cfg);
-        };
-        sync_size_checkmarks(&state, preset.key);
-        if emit_size {
-            emit_cmd(app, "size-changed", serde_json::json!(preset.key));
-        }
     }
 }
 
@@ -459,31 +471,34 @@ fn tr(lang: &str, text: &str) -> String {
 }
 
 fn rebuild_tray_menu(app: &AppHandle) {
-    let cfg = {
-        let st = app.state::<AppState>();
-        st.config.lock().map(|c| c.clone()).unwrap_or_default()
-    };
-    if let Ok((menu, checks)) = build_pet_menu(app, &cfg, true) {
-        {
-            let st = app.state::<AppState>();
-            if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
-            if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
-            if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
-            if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
-            if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
-            if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
-            if let Ok(mut g) = st.size_small_item.lock() { *g = Some(checks.size_small); };
-            if let Ok(mut g) = st.size_medium_item.lock() { *g = Some(checks.size_medium); };
-            if let Ok(mut g) = st.size_large_item.lock() { *g = Some(checks.size_large); };
-            if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
-            if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
-            if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };
+    let app_main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let cfg = {
+            let st = app_main.state::<AppState>();
+            st.config.lock().map(|c| c.clone()).unwrap_or_default()
+        };
+        if let Ok((menu, checks)) = build_pet_menu(&app_main, &cfg, true) {
+            {
+                let st = app_main.state::<AppState>();
+                if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
+                if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
+                if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
+                if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
+                if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
+                if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
+                if let Ok(mut g) = st.size_small_item.lock() { *g = Some(checks.size_small); };
+                if let Ok(mut g) = st.size_medium_item.lock() { *g = Some(checks.size_medium); };
+                if let Ok(mut g) = st.size_large_item.lock() { *g = Some(checks.size_large); };
+                if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
+                if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
+                if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };
+            }
+            if let Some(tray) = app_main.tray_by_id("chiikawa-tray") {
+                let _ = tray.set_menu(Some(menu));
+                let _ = tray.set_tooltip(Some(tr(&cfg.lang, "原皮吉伊桌宠")));
+            }
         }
-        if let Some(tray) = app.tray_by_id("chiikawa-tray") {
-            let _ = tray.set_menu(Some(menu));
-            let _ = tray.set_tooltip(Some(tr(&cfg.lang, "原皮吉伊桌宠")));
-        }
-    }
+    });
 }
 
 /// Shared native menu builder for System Tray & Right-Click Context Menu.
@@ -942,6 +957,9 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             if next {
                 hide_card_panel_window(app);
             }
+            // On Windows, set_ignore_cursor_events(true) sets WS_EX_LAYERED without LWA_ALPHA on a
+            // DirectComposition WebView2 window, making it invisible. Use pure interaction lock on Windows!
+            #[cfg(not(target_os = "windows"))]
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_ignore_cursor_events(next);
             }
@@ -965,16 +983,19 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         }
         "reset_pos" => {
             hide_card_panel_window(app);
-            let (size_key, desk_mode) = st
+            let (size_key, desk_mode, always_on_top) = st
                 .config
                 .lock()
                 .ok()
-                .map(|c| (c.size_key.clone(), c.desk_mode))
-                .unwrap_or_else(|| ("medium".to_string(), false));
+                .map(|c| (c.size_key.clone(), c.desk_mode, c.always_on_top))
+                .unwrap_or_else(|| ("medium".to_string(), false, true));
             let preset = find_effective_preset(&size_key, desk_mode);
             let (rx, ry) = default_bottom_right(app, preset.width as i32, preset.height as i32);
             if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
                 let _ = win.set_position(PhysicalPosition::new(rx, ry));
+                let _ = win.show();
+                let _ = win.set_always_on_top(always_on_top);
             }
             if let Ok(mut c) = st.config.lock() {
                 c.x = Some(rx);
@@ -1062,17 +1083,19 @@ fn set_overlay_open(state: State<'_, AppState>, open: bool) {
 }
 
 /// Opens the dedicated zero-flash transparent companion card window snugly beside Chiikawa.
+/// - `async fn` is REQUIRED so `WebviewWindowBuilder::build()` runs off the Win32 UI thread
+///   and never deadlocks WebView2 initialization on Windows!
 /// - Created lazily on demand & auto-destroyed 15s after closing so 8h idle uses ZERO panel RAM!
 /// - NEVER moves or resizes the `main` pet window -> 100% zero flicker!
 #[tauri::command]
-fn open_card_panel(
+async fn open_card_panel(
     app: AppHandle,
     state: State<'_, AppState>,
     card: String,
     data: serde_json::Value,
-) -> String {
+) -> Result<String, String> {
     let Some(main_win) = app.get_webview_window("main") else {
-        return "left".to_string();
+        return Ok("left".to_string());
     };
 
     // Cancel any scheduled 15s auto-destroy immediately
@@ -1081,7 +1104,7 @@ fn open_card_panel(
 
     let scale = main_win.scale_factor().unwrap_or(1.0);
     let (Ok(main_pos), Ok(main_size)) = (main_win.outer_position(), main_win.outer_size()) else {
-        return "left".to_string();
+        return Ok("left".to_string());
     };
     let monitor = main_win
         .current_monitor()
@@ -1153,7 +1176,6 @@ fn open_card_panel(
             }
         } else {
             let _ = panel.set_always_on_top(always_on_top);
-            let _ = panel.set_size(LogicalSize::new(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64));
             let _ = panel.set_position(PhysicalPosition::new(px, py));
             let _ = app.emit_to(
                 "panel",
@@ -1164,7 +1186,7 @@ fn open_card_panel(
             let _ = panel.set_position(PhysicalPosition::new(px, py));
             let _ = panel.set_focus();
         }
-        return side.to_string();
+        return Ok(side.to_string());
     }
 
     if let Ok(mut pending) = state.panel_pending.lock() {
@@ -1176,6 +1198,11 @@ fn open_card_panel(
             py,
             always_on_top,
         });
+    }
+
+    // Prevent concurrent cold-start calls from invoking WebviewWindowBuilder::build() twice
+    if state.panel_creating.swap(true, Ordering::SeqCst) {
+        return Ok(side.to_string());
     }
 
     let mut builder = WebviewWindowBuilder::new(
@@ -1198,19 +1225,32 @@ fn open_card_panel(
         builder = builder.accept_first_mouse(true);
     }
 
-    if let Ok(panel) = builder.build() {
-        #[cfg(target_os = "macos")]
-        let _ = panel.set_visible_on_all_workspaces(true);
-        let _ = panel.set_position(PhysicalPosition::new(px, py));
-        let close_app = app.clone();
-        panel.on_window_event(move |event| {
-            if let WindowEvent::Destroyed = event {
-                let _ = close_app.emit_to("main", "panel-closed", serde_json::json!(null));
+    let build_res = builder.build();
+    state.panel_creating.store(false, Ordering::SeqCst);
+
+    match build_res {
+        Ok(panel) => {
+            #[cfg(target_os = "macos")]
+            let _ = panel.set_visible_on_all_workspaces(true);
+            let _ = panel.set_position(PhysicalPosition::new(px, py));
+            let close_app = app.clone();
+            panel.on_window_event(move |event| {
+                if let WindowEvent::Destroyed = event {
+                    let _ = close_app.emit_to("main", "panel-closed", serde_json::json!(null));
+                }
+            });
+        }
+        Err(_) => {
+            // Clear pending payload only if panel window truly does not exist
+            if app.get_webview_window("panel").is_none() {
+                if let Ok(mut pending) = state.panel_pending.lock() {
+                    *pending = None;
+                }
             }
-        });
+        }
     }
 
-    side.to_string()
+    Ok(side.to_string())
 }
 
 #[tauri::command]
@@ -1231,7 +1271,6 @@ fn panel_commit_show(app: AppHandle, state: State<'_, AppState>) {
     let pending = state.panel_pending.lock().ok().and_then(|mut g| g.take());
     if let (Some(p), Some(panel)) = (pending, app.get_webview_window("panel")) {
         let _ = panel.set_always_on_top(p.always_on_top);
-        let _ = panel.set_size(LogicalSize::new(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64));
         let _ = panel.set_position(PhysicalPosition::new(p.px, p.py));
         let _ = panel.show();
         let _ = panel.set_position(PhysicalPosition::new(p.px, p.py));
@@ -1322,6 +1361,23 @@ fn cycle_size_preset(app: AppHandle, state: State<'_, AppState>) -> String {
     };
     apply_size_preset(&app, next);
     next.key.to_string()
+}
+
+#[tauri::command]
+fn set_app_lang(app: AppHandle, state: State<'_, AppState>, lang: String) -> String {
+    let norm = if lang == "zh-TW" { "zh-TW" } else { "zh-CN" }.to_string();
+    let mut changed = false;
+    if let Ok(mut cfg) = state.config.lock() {
+        if cfg.lang != norm {
+            cfg.lang = norm.clone();
+            changed = true;
+        }
+        save_config(&app, &cfg);
+    }
+    if changed {
+        rebuild_tray_menu(&app);
+    }
+    norm
 }
 
 #[tauri::command]
@@ -1480,6 +1536,7 @@ fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool, desk_mo
 /// - 85ms calm cursor hit-testing
 fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
     thread::spawn(move || {
+        #[cfg(not(target_os = "windows"))]
         let mut last_ignore: Option<bool> = None;
         let mut last_hover: bool = false;
         let mut last_cursor: Option<(i32, i32)> = None;
@@ -1620,6 +1677,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
             cursor_check_accum = 0;
 
             if motion.click_through_locked.load(Ordering::Relaxed) {
+                #[cfg(not(target_os = "windows"))]
                 if last_ignore != Some(true) {
                     let _ = win.set_ignore_cursor_events(true);
                     last_ignore = Some(true);
@@ -1648,24 +1706,22 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
             let ny = (cursor.y - pos.y as f64) / size.height as f64;
             let in_window = (0.0..=1.0).contains(&nx) && (0.0..=1.0).contains(&ny);
 
-            let (hit, should_ignore) = if overlay_open {
-                (true, false)
+            let hit = if overlay_open {
+                true
             } else {
                 let focus_on = motion.focus_active.load(Ordering::Relaxed);
-                let h = point_hits_pet(nx, ny, last_hover, focus_on, desk_mode);
-                // On Windows, toggling set_ignore_cursor_events(true/false) mutates WS_EX_LAYERED on a
-                // DirectComposition WebView2 window, causing DWM to drop the surface (pet disappears!).
-                // Keep ignore_cursor_events = false during normal Windows hover (only toggle when explicitly locked).
-                #[cfg(target_os = "windows")]
-                let ignore = false;
-                #[cfg(not(target_os = "windows"))]
-                let ignore = !h;
-                (h, ignore)
+                point_hits_pet(nx, ny, last_hover, focus_on, desk_mode)
             };
 
-            if last_ignore != Some(should_ignore) {
-                let _ = win.set_ignore_cursor_events(should_ignore);
-                last_ignore = Some(should_ignore);
+            // On Windows, NEVER call set_ignore_cursor_events (which mutates WS_EX_LAYERED on
+            // DirectComposition WebView2 and makes the pet window vanish). macOS handles it natively.
+            #[cfg(not(target_os = "windows"))]
+            {
+                let should_ignore = !hit && !overlay_open;
+                if last_ignore != Some(should_ignore) {
+                    let _ = win.set_ignore_cursor_events(should_ignore);
+                    last_ignore = Some(should_ignore);
+                }
             }
             if hit != last_hover {
                 let _ = app.emit_to("main", "pet-hover", hit);
@@ -1704,7 +1760,16 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // Prevent duplicate pets on double-launch: gently bring the existing Chiikawa forward!
             if let Some(win) = app.get_webview_window("main") {
+                let always_on_top = app
+                    .state::<AppState>()
+                    .config
+                    .lock()
+                    .ok()
+                    .map(|c| c.always_on_top)
+                    .unwrap_or(true);
+                let _ = win.unminimize();
                 let _ = win.show();
+                let _ = win.set_always_on_top(always_on_top);
                 let _ = win.set_focus();
                 emit_cmd(app, "ping-wake", serde_json::json!(null));
             }
@@ -1731,6 +1796,7 @@ pub fn run() {
             exit_app,
             restart_app,
             cycle_size_preset,
+            set_app_lang,
             sync_pet_state
         ])
         .setup(|app| {
@@ -1764,6 +1830,7 @@ pub fn run() {
                 config: Mutex::new(cfg.clone()),
                 motion: motion.clone(),
                 panel_pending: Mutex::new(None),
+                panel_creating: AtomicBool::new(false),
                 panel_destroy_gen: Arc::new(AtomicU64::new(0)),
                 desk_item: Mutex::new(None),
                 roam_item: Mutex::new(None),
@@ -1781,8 +1848,6 @@ pub fn run() {
 
             if let Some(win) = app.get_webview_window("main") {
                 let scale = win.scale_factor().unwrap_or(1.0);
-                let _ = win.set_size(LogicalSize::new(preset.width as f64, preset.height as f64));
-
                 let pw = (preset.width as f64 * scale).round() as i32;
                 let ph = (preset.height as f64 * scale).round() as i32;
                 let (x, y) = match (cfg.x, cfg.y) {
@@ -1790,13 +1855,29 @@ pub fn run() {
                     _ => default_bottom_right(&handle, preset.width as i32, preset.height as i32),
                 };
 
-                let _ = win.set_position(PhysicalPosition::new(x, y));
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = win.set_resizable(true);
+                    let _ = win.set_size(PhysicalSize::new(
+                        pw.max(100) as u32,
+                        ph.max(100) as u32,
+                    ));
+                    let _ = win.set_position(PhysicalPosition::new(x, y));
+                    let _ = win.set_resizable(false);
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = win.set_size(LogicalSize::new(preset.width as f64, preset.height as f64));
+                    let _ = win.set_position(PhysicalPosition::new(x, y));
+                }
+
                 let _ = win.set_always_on_top(cfg.always_on_top);
                 let _ = win.set_skip_taskbar(true);
 
                 #[cfg(target_os = "macos")]
                 let _ = win.set_visible_on_all_workspaces(true);
 
+                #[cfg(not(target_os = "windows"))]
                 if cfg.click_through_locked {
                     let _ = win.set_ignore_cursor_events(true);
                 }
@@ -1900,4 +1981,30 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Chiikawa Pet");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_patch_deserializes_lang_only() {
+        let patch: StatePatch = serde_json::from_str(r#"{"lang":"zh-TW"}"#).unwrap();
+        assert_eq!(patch.lang.as_deref(), Some("zh-TW"));
+        assert!(patch.offwork_time.is_none());
+    }
+
+    #[test]
+    fn pet_config_persists_zh_tw_and_defaults_missing_lang() {
+        let mut cfg = PetConfig::default();
+        assert_eq!(cfg.lang, "");
+        cfg.lang = "zh-TW".to_string();
+        let json = serde_json::to_string_pretty(&cfg).unwrap();
+        let loaded: PetConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.lang, "zh-TW");
+
+        let legacy: PetConfig = serde_json::from_str(r#"{"size_key":"large"}"#).unwrap();
+        assert_eq!(legacy.size_key, "large");
+        assert_eq!(legacy.lang, "");
+    }
 }

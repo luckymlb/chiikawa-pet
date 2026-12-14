@@ -212,6 +212,7 @@ const state = {
   skinIndex: 0,
   roamEnabled: prefs.roamEnabled !== false,
   powerSave: Boolean(prefs.powerSave),
+  locked: false,
   waterReminder: Boolean(prefs.waterReminder),
   offworkTime: prefs.offworkTime || null,
   sizeKey: prefs.sizeKey || 'medium',
@@ -457,7 +458,7 @@ function setAppLang(nextLang, syncRust = true) {
     applyDomI18n(guideCard);
   }
   if (syncRust) {
-    desktop.syncState({ lang: applied });
+    desktop.setAppLang(applied);
   }
 }
 
@@ -477,6 +478,7 @@ desktop.getInitialConfig().then((cfg) => {
   }
   state.roamEnabled = Boolean(cfg.roam_enabled);
   state.powerSave = Boolean(cfg.power_save);
+  state.locked = Boolean(cfg.click_through_locked);
   state.waterReminder = Boolean(cfg.water_reminder);
   state.offworkTime = cfg.offwork_time || null;
   state.sizeKey = cfg.size_key || 'medium';
@@ -485,8 +487,8 @@ desktop.getInitialConfig().then((cfg) => {
   if (cfg.lang === 'zh-TW' || cfg.lang === 'zh-CN') {
     setAppLang(cfg.lang, false);
   } else {
-    // First launch: sync auto-detected OS/browser language (e.g. zh-TW on Taiwan Windows) to Rust Tray Menu!
-    desktop.syncState({ lang: getLang() });
+    // First launch (or upgrading from pre-i18n config): persist auto-detected OS/localStorage lang to Rust & Tray!
+    desktop.setAppLang(getLang());
   }
   audio.setEnabled(Boolean(cfg.sound_enabled));
   syncDockStateUI();
@@ -1110,6 +1112,7 @@ function triggerDoubleClickSurprise() {
 }
 
 canvasEl.addEventListener('pointerdown', (e) => {
+  if (state.locked) return;
   if (e.button === 2) {
     e.preventDefault();
     if (isDesktop) {
@@ -1145,6 +1148,7 @@ canvasEl.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
+  if (state.locked) return;
   if (pointerDown && !dragStarted) {
     const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
     if (dist > 6) {
@@ -1242,6 +1246,7 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('pointerup', (e) => {
   if (!pointerDown) return;
   pointerDown = false;
+  if (state.locked) return;
   if (dragStarted) {
     dragStarted = false;
     state.isDragging = false;
@@ -1344,6 +1349,7 @@ window.addEventListener('pointerup', (e) => {
 
 window.addEventListener('contextmenu', (e) => {
   e.preventDefault();
+  if (state.locked) return;
   if (isDesktop && isPointOnChiikawa(e.clientX, e.clientY)) {
     desktop.showContextMenu();
   }
@@ -1569,7 +1575,7 @@ let hideDockTimer = null;
 desktop.onHoverChange((hovering) => {
   clearTimeout(showDockTimer);
   clearTimeout(hideDockTimer);
-  if (state.weeds.length > 0 || (isGuideActive() && guideStep < 2)) {
+  if (state.locked || state.weeds.length > 0 || (isGuideActive() && guideStep < 2)) {
     stageEl.classList.remove('show-dock');
     return;
   }
@@ -2636,11 +2642,12 @@ desktop.onCommand((cmd, payload) => {
       say('我在这里哦♪', 1400);
       break;
     case 'lock-changed':
-      if (payload) {
+      state.locked = Boolean(payload);
+      if (state.locked) {
         stageEl.classList.remove('show-dock');
         closeAllCards();
       }
-      say(payload ? '穿透锁定中（托盘解锁）' : '解除锁定啦♪', 1800);
+      say(state.locked ? '防误触锁定中（托盘解锁）' : '解除锁定啦♪', 1800);
       break;
   }
 });
