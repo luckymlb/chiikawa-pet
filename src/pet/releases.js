@@ -5,7 +5,7 @@
  *   (runs interactive What's New upgrade tour without re-forcing basic onboarding!).
  */
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.2.0';
 const LAST_SEEN_VERSION_KEY = 'chiikawa-last-seen-version';
 
 // Legacy storage keys from v1.0.0 to detect existing users upgrading for the first time
@@ -17,6 +17,70 @@ const LEGACY_KEYS = [
 ];
 
 export const RELEASES = [
+  {
+    version: '1.2.0',
+    previousVersion: '1.1.1',
+    badge: 'v1.2.0 工位打工版',
+    pages: [
+      {
+        title: '① ⌨️ 全新工位打工模式',
+        items: [
+          {
+            icon: '⌨️',
+            name: '实时敲键同步 & 认真小眉',
+            desc: '打字同步敲3D键盘，按Enter还会开心微笑♪',
+          },
+          {
+            icon: '🖐️',
+            name: '治愈揉头手 & 疾速爆汗',
+            desc: '轻点头顶温柔揉头，狂敲短暂冒动态小汗珠',
+          },
+        ],
+        actions: [
+          { label: '⌨️ 进入工位', type: 'whatsnew-try-desk' },
+          { label: '🎹 试试爆肝', type: 'whatsnew-try-burst' },
+        ],
+      },
+      {
+        title: '② 🤝 吉伊↔小八换班 & 摸鱼',
+        items: [
+          {
+            icon: '🤝',
+            name: '吉伊 ↔ 小八击掌交接换班',
+            desc: '粉白/天蓝专属工位无缝切换，双击头顶也能换',
+          },
+          {
+            icon: '🐟',
+            name: '摸鱼 · 喝茶 · 刷手机 · 下班',
+            desc: '闲置自动抱蓝鱼/喝奶茶/玩手机，下班蹬桌退场',
+          },
+        ],
+        actions: [
+          { label: '🤝 看击掌换班', type: 'whatsnew-try-handoff' },
+          { label: '🐟 试试摸鱼', type: 'whatsnew-try-fish' },
+        ],
+      },
+      {
+        title: '③ 🌐 繁體中文 & 授权提示',
+        items: [
+          {
+            icon: '🌐',
+            name: '简体 / 繁體一键实时切换',
+            desc: '⚙️ 与托盘菜单随时切换，面板台词全同步',
+          },
+          {
+            icon: '🔑',
+            name: 'macOS 全局敲键授权',
+            desc: '在 ⚙️ 开启「输入监控」后重启一次即生效',
+          },
+        ],
+        actions: [
+          { label: '🌐 切繁體看看', type: 'whatsnew-try-lang' },
+          { label: '🚪 看蹬桌下班', type: 'whatsnew-try-offwork' },
+        ],
+      },
+    ],
+  },
   {
     version: '1.1.1',
     previousVersion: '1.1.0',

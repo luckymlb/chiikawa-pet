@@ -75,7 +75,6 @@ export class ChiikawaRenderer {
     this._canvasW = 0;
     this._canvasH = 0;
 
-    this.loadedSkins = new Map();
     this.particles = [];
 
     // Active DOM sprite state (dual-slot GPU-composited 220ms crossfade)
@@ -88,17 +87,12 @@ export class ChiikawaRenderer {
     this._wasSleepingZzz = false;
     this._wasLateNightZzz = false;
 
-    this._preloadSkin(SKINS[0]);
+    // Lazy cameo image cache (loaded only when a friend visits & released right after!)
+    this._cameoUrls = {
+      hachiware: cameoHachiwareUrl,
+      usagi: cameoUsagiUrl,
+    };
     this.cameos = {};
-    for (const [k, url] of [
-      ['hachiware', cameoHachiwareUrl],
-      ['usagi', cameoUsagiUrl],
-    ]) {
-      const im = new Image();
-      im.decoding = 'async';
-      im.src = url;
-      this.cameos[k] = im;
-    }
 
     // Initialize first visible sprite cleanly
     const [slotA, slotB] = this.spriteSlots;
@@ -158,16 +152,8 @@ export class ChiikawaRenderer {
     return false;
   }
 
-  _preloadSkin(skin) {
-    if (this.loadedSkins.has(skin.id)) return;
-    const map = {};
-    for (const [key, url] of Object.entries(skin.sprites)) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = url;
-      map[key] = img;
-    }
-    this.loadedSkins.set(skin.id, map);
+  releaseCameos() {
+    this.cameos = {};
   }
 
   resize() {
@@ -317,7 +303,6 @@ export class ChiikawaRenderer {
 
   _syncDomSprite(state) {
     const skin = SKINS[state.skinIndex] || SKINS[0];
-    this._preloadSkin(skin);
     const spriteKey = this._pickSpriteKey(state);
     const nextUrl = skin.sprites[spriteKey] || skin.sprites.idle;
     const shouldFlip =
@@ -613,6 +598,29 @@ export class ChiikawaRenderer {
   }
 
   /**
+   * Particles-only on-demand render for Desk Mode (0x0 canvas whenever idle!).
+   */
+  renderFxOnly() {
+    if (this.particles.length === 0) {
+      this._releaseCanvas();
+      return;
+    }
+    this._ensureCanvasAllocated();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const w = this.width;
+    const h = this.height;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const scale = Math.min(w / 280, h / 240);
+    ctx.translate(w * 0.5, h - 42 * scale);
+    ctx.scale(scale, scale);
+    this._drawParticles(ctx);
+    ctx.restore();
+  }
+
+  /**
    * Hit-tests whether a pointer click (clientX, clientY) hits an unpulled grass tuft.
    * Returns the tuft id or null.
    */
@@ -708,7 +716,13 @@ export class ChiikawaRenderer {
   }
 
   _drawCameo(ctx, cameo, t) {
-    const img = this.cameos[cameo.who];
+    let img = this.cameos[cameo.who];
+    if (!img && this._cameoUrls[cameo.who]) {
+      img = new Image();
+      img.decoding = 'async';
+      img.src = this._cameoUrls[cameo.who];
+      this.cameos[cameo.who] = img;
+    }
     if (!img || !img.complete || img.naturalWidth <= 0) return;
 
     const { elapsed, duration, who } = cameo;

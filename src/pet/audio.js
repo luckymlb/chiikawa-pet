@@ -19,6 +19,8 @@ export class PetAudio {
     this.enabled = Boolean(flag);
     if (this.enabled) {
       this._ensureCtx();
+    } else {
+      this._maybeSuspendCtx();
     }
   }
 
@@ -138,6 +140,14 @@ export class PetAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
     osc.connect(g);
     g.connect(this.ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        g.disconnect();
+      } catch {
+        // ignore
+      }
+    };
     osc.start(now);
     osc.stop(now + 0.032);
   }
@@ -146,7 +156,7 @@ export class PetAudio {
     clearInterval(this._crackleTimer);
     this._crackleTimer = null;
     if (this._ambNodes && this.ctx) {
-      const { src, masterGain } = this._ambNodes;
+      const { src, filter, masterGain } = this._ambNodes;
       try {
         const now = this.ctx.currentTime;
         masterGain.gain.cancelScheduledValues(now);
@@ -156,15 +166,24 @@ export class PetAudio {
           try {
             src.stop();
             src.disconnect();
+            filter.disconnect();
+            masterGain.disconnect();
           } catch {
             // ignore
           }
+          this._maybeSuspendCtx();
         }, 280);
       } catch {
         // ignore
       }
     }
     this._ambNodes = null;
+  }
+
+  _maybeSuspendCtx() {
+    if (this.ctx && !this.enabled && this.ambienceMode === 'off' && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
   }
 
   _ensureCtx() {
@@ -193,6 +212,14 @@ export class PetAudio {
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }

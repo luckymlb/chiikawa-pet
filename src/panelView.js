@@ -1,3 +1,4 @@
+import { applyDomI18n, getLang, setLang, t } from './i18n.js';
 import { getOrDrawDailyFortune } from './pet/fortunes.js';
 import {
   addTodayTodo,
@@ -27,7 +28,7 @@ function loadDecideCustom(preset) {
   } catch {
     // ignore
   }
-  return DECIDE_PRESETS[preset] || DECIDE_PRESETS.lunch;
+  return t(DECIDE_PRESETS[preset] || DECIDE_PRESETS.lunch);
 }
 
 function saveDecideCustom(preset, val) {
@@ -48,6 +49,7 @@ function saveDecideCustom(preset, val) {
 export function initPanelView(desktop) {
   document.documentElement.classList.add('is-panel-view');
   document.body.classList.add('is-panel-view');
+  setLang(getLang());
 
   const stageEl = document.getElementById('pet-stage');
   const fortuneCard = document.getElementById('fortune-card');
@@ -109,6 +111,7 @@ export function initPanelView(desktop) {
   let decideSpinning = false;
   let currentOffworkTime = null;
   let wnPageIdx = 0;
+  let wnFromVersion = null;
 
   function hideAll() {
     fortuneCard.classList.add('hidden');
@@ -126,11 +129,11 @@ export function initPanelView(desktop) {
   }
 
   function renderFortune(f, shake = false) {
-    fortuneRank.textContent = f.rank;
-    fortuneStamp.textContent = f.stamp;
-    fortuneTitle.textContent = f.title;
-    fortuneDesc.textContent = f.desc;
-    fortuneTip.textContent = f.tip || '今日宜：摸摸吉伊保持好心情';
+    fortuneRank.textContent = t(f.rank);
+    fortuneStamp.textContent = t(f.stamp);
+    fortuneTitle.textContent = t(f.title);
+    fortuneDesc.textContent = t(f.desc);
+    fortuneTip.textContent = t(f.tip || '今日宜：摸摸吉伊保持好心情');
     fortuneCard.classList.remove('hidden');
     if (shake) {
       fortuneCard.classList.remove('is-shaking');
@@ -152,15 +155,15 @@ export function initPanelView(desktop) {
     todoCountBadge.textContent = items.length ? ` ${doneCount}/${items.length}` : '';
 
     if (items.length === 0) {
-      todoListEl.innerHTML = '<div class="todo-empty">今天还没有小事，写 1–3 件吧♪</div>';
+      todoListEl.innerHTML = `<div class="todo-empty">${t('今天还没有小事，写 1–3 件吧♪')}</div>`;
     } else {
       todoListEl.innerHTML = items
         .map(
           (item) => `
           <div class="todo-item${item.done ? ' is-done' : ''}" data-id="${item.id}">
-            <button class="todo-check" type="button" title="标记完成">${item.done ? '✓' : ''}</button>
+            <button class="todo-check" type="button" title="${t('标记完成')}">${item.done ? '✓' : ''}</button>
             <span class="todo-text">${item.text.replace(/[<>&"]/g, '')}</span>
-            <button class="todo-del" type="button" title="删除">×</button>
+            <button class="todo-del" type="button" title="${t('删除')}">×</button>
           </div>`
         )
         .join('');
@@ -173,15 +176,15 @@ export function initPanelView(desktop) {
   function renderDiary(offworkTime) {
     currentOffworkTime = offworkTime || null;
     const s = getDiarySummary();
-    diaryTopTitle.textContent = s.topTitle;
-    dsDays.textContent = `${s.days}天`;
+    diaryTopTitle.textContent = t(s.topTitle);
+    dsDays.textContent = t(`${s.days}天`);
     dsPets.textContent = String(s.pets);
     dsTreats.textContent = String(s.treats);
     dsWork.textContent = `${s.focusSessions}/${s.weedsPulled}`;
 
     const ow = getOffworkStatus(currentOffworkTime);
     if (ow) {
-      diaryOffwork.textContent = `🌇 ${ow.shortText}`;
+      diaryOffwork.textContent = `🌇 ${t(ow.shortText)}`;
       diaryOffwork.classList.remove('hidden');
     } else {
       diaryOffwork.classList.add('hidden');
@@ -190,10 +193,10 @@ export function initPanelView(desktop) {
     diaryBadges.innerHTML = s.badges
       .map(
         (b) =>
-          `<button class="d-badge${b.unlocked ? '' : ' is-locked'}" type="button" data-progress="${b.progress}">${b.label}</button>`
+          `<button class="d-badge${b.unlocked ? '' : ' is-locked'}" type="button" data-progress="${t(b.progress)}">${t(b.label)}</button>`
       )
       .join('');
-    diaryBadgeHint.textContent = '轻点或悬停徽章查看解锁进度';
+    diaryBadgeHint.textContent = t('轻点或悬停徽章查看解锁进度');
     renderTodoList();
     switchDiaryTab(activeDiaryTab);
     diaryCard.classList.remove('hidden');
@@ -203,7 +206,7 @@ export function initPanelView(desktop) {
     clearTimeout(decideSpinTimer);
     decideSpinning = false;
     decideInput.value = loadDecideCustom(activeDecidePreset);
-    decideResult.textContent = '点下面让吉伊帮你拍板♪';
+    decideResult.textContent = t('点下面让吉伊帮你拍板♪');
     decideResult.classList.remove('is-winner');
     decideCard.classList.remove('hidden');
   }
@@ -214,11 +217,11 @@ export function initPanelView(desktop) {
     if (currentOffworkTime) {
       const st = getOffworkStatus(currentOffworkTime);
       offworkStatus.textContent = st
-        ? `已开启 (${currentOffworkTime}) · ${st.text}`
-        : `已设 ${currentOffworkTime}`;
+        ? t(`已开启 (${currentOffworkTime}) · ${st.text}`)
+        : t(`已设 ${currentOffworkTime}`);
       btnOffworkClear.classList.remove('hidden');
     } else {
-      offworkStatus.textContent = '未开启（默认静默）';
+      offworkStatus.textContent = t('未开启（默认静默）');
       btnOffworkClear.classList.add('hidden');
     }
     offworkCard.classList.remove('hidden');
@@ -226,15 +229,16 @@ export function initPanelView(desktop) {
 
   function renderWhatsNew(fromVersion = null, pageIndex = 0) {
     const rel = getLatestRelease();
+    wnFromVersion = fromVersion !== undefined ? fromVersion : wnFromVersion;
     wnPageIdx = Math.max(0, Math.min(rel.pages.length - 1, pageIndex));
     const page = rel.pages[wnPageIdx];
 
-    wnBadge.textContent = `✨ ${rel.badge}`;
+    wnBadge.textContent = t(`✨ ${rel.badge}`);
     wnSub.textContent =
-      fromVersion && fromVersion !== APP_VERSION
-        ? `已从 v${fromVersion} 升级至 v${APP_VERSION}`
-        : `当前版本 v${APP_VERSION} · 新增玩法一览`;
-    wnPageTitle.textContent = page.title;
+      wnFromVersion && wnFromVersion !== APP_VERSION
+        ? t(`已从 v${wnFromVersion} 升级至 v${APP_VERSION}`)
+        : t(`当前版本 v${APP_VERSION} · 新增玩法一览`);
+    wnPageTitle.textContent = t(page.title);
 
     wnList.innerHTML = page.items
       .map(
@@ -242,8 +246,8 @@ export function initPanelView(desktop) {
         <div class="wn-item">
           <span class="wn-icon">${it.icon}</span>
           <div class="wn-body">
-            <div class="wn-name">${it.name}</div>
-            <div class="wn-desc">${it.desc}</div>
+            <div class="wn-name">${t(it.name)}</div>
+            <div class="wn-desc">${t(it.desc)}</div>
           </div>
         </div>`
       )
@@ -252,7 +256,9 @@ export function initPanelView(desktop) {
     wnTryRow.innerHTML = page.actions
       .map(
         (act) =>
-          `<button class="wn-try-btn" type="button" data-action="${act.type}">${act.label}</button>`
+          `<button class="wn-try-btn" type="button" data-action="${act.type}">${
+            act.type === 'whatsnew-try-lang' && getLang() === 'zh-TW' ? '🌐 切回简体' : t(act.label)
+          }</button>`
       )
       .join('');
 
@@ -264,7 +270,7 @@ export function initPanelView(desktop) {
       .join('');
 
     btnWnPrev.classList.toggle('hidden', wnPageIdx === 0);
-    btnWnNext.textContent = wnPageIdx === rel.pages.length - 1 ? '开始体验 ♪' : '下一页 →';
+    btnWnNext.textContent = t(wnPageIdx === rel.pages.length - 1 ? '开始体验 ♪' : '下一页 →');
     whatsnewCard.classList.remove('hidden');
   }
 
@@ -279,12 +285,12 @@ export function initPanelView(desktop) {
   });
 
   btnWnPrev.addEventListener('click', () => {
-    if (wnPageIdx > 0) renderWhatsNew(null, wnPageIdx - 1);
+    if (wnPageIdx > 0) renderWhatsNew(wnFromVersion, wnPageIdx - 1);
   });
   btnWnNext.addEventListener('click', () => {
     const rel = getLatestRelease();
     if (wnPageIdx < rel.pages.length - 1) {
-      renderWhatsNew(null, wnPageIdx + 1);
+      renderWhatsNew(wnFromVersion, wnPageIdx + 1);
     } else {
       markCurrentVersionSeen();
       desktop.sendPanelAction({ type: 'whatsnew-done' });
@@ -316,7 +322,7 @@ export function initPanelView(desktop) {
       desktop.sendPanelAction({ type: 'fortune-redraw' });
       return;
     }
-    desktop.sendPanelAction({ type });
+    desktop.sendPanelAction({ type, pageIndex: wnPageIdx });
   });
 
   window.addEventListener('keydown', (e) => {
@@ -378,7 +384,7 @@ export function initPanelView(desktop) {
         .querySelectorAll('.dec-preset')
         .forEach((b) => b.classList.toggle('is-active', b === btn));
       decideInput.value = loadDecideCustom(activeDecidePreset);
-      decideResult.textContent = '点下面让吉伊帮你拍板♪';
+      decideResult.textContent = t('点下面让吉伊帮你拍板♪');
       decideResult.classList.remove('is-winner');
     });
   });
@@ -408,7 +414,7 @@ export function initPanelView(desktop) {
         decideSpinTimer = setTimeout(nextTick, 50 + step * 14);
       } else {
         decideSpinning = false;
-        decideResult.textContent = `✨ 就选「${winner}」啦！`;
+        decideResult.textContent = t(`✨ 就选「${winner}」啦！`);
         decideResult.classList.add('is-winner');
         desktop.sendPanelAction({ type: 'decide-win', winner });
       }
@@ -433,13 +439,15 @@ export function initPanelView(desktop) {
     closePanel();
   });
 
-  // Receive show requests from main pet window via Rust
-  desktop.onPanelShow(({ card, side, data }) => {
+  function applyPanelShow({ card, side, data }) {
+    const payload = data || {};
+    if (payload.lang) {
+      setLang(payload.lang);
+    }
     hideAll();
     stageEl.classList.toggle('side-left', side !== 'right');
     stageEl.classList.toggle('side-right', side === 'right');
 
-    const payload = data || {};
     if (card === 'fortune') {
       renderFortune(payload.fortune || getOrDrawDailyFortune(false), false);
     } else if (card === 'diary') {
@@ -450,7 +458,23 @@ export function initPanelView(desktop) {
       renderOffwork(payload.offworkTime || null);
     } else if (card === 'whatsnew') {
       currentOffworkTime = payload.offworkTime || null;
-      renderWhatsNew(payload.fromVersion || null, 0);
+      renderWhatsNew(payload.fromVersion || null, Number(payload.pageIndex) || 0);
+    }
+    applyDomI18n(document.body);
+  }
+
+  // Receive subsequent show requests while panel is warm (within 15s grace window)
+  desktop.onPanelShow((evt) => {
+    applyPanelShow(evt);
+  });
+
+  // Handshake for freshly spawned panel: flush DOM synchronously, then show window immediately!
+  // (Never gate on requestAnimationFrame — macOS WKWebView suspends rAF while a window is hidden!)
+  desktop.panelReady().then((initial) => {
+    if (initial && initial.card) {
+      applyPanelShow(initial);
+      void document.body.offsetHeight;
+      desktop.panelCommitShow();
     }
   });
 }

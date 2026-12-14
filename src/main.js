@@ -1,5 +1,7 @@
 import './styles.css';
+import { applyDomI18n, getLang, setLang, t } from './i18n.js';
 import { ChiikawaRenderer } from './pet/ChiikawaRenderer.js';
+import { DeskStage } from './pet/DeskStage.js';
 import { getOrDrawDailyFortune } from './pet/fortunes.js';
 import {
   addTodayTodo,
@@ -61,6 +63,8 @@ touchDiaryToday();
 
 // DOM elements
 const stageEl = document.getElementById('pet-stage');
+const petVisualEl = document.getElementById('pet-visual');
+const deskStageRoot = document.getElementById('desk-stage-root');
 const canvasEl = document.getElementById('pet-canvas');
 const bubbleEl = document.getElementById('speech-bubble');
 const fortuneCard = document.getElementById('fortune-card');
@@ -160,6 +164,17 @@ const btnPrefGuide = document.getElementById('btn-pref-guide');
 const btnPrefVersion = document.getElementById('btn-pref-version');
 const btnPrefSize = document.getElementById('btn-pref-size');
 const badgePrefSize = document.getElementById('badge-pref-size');
+const btnPrefLang = document.getElementById('btn-pref-lang');
+const badgePrefLang = document.getElementById('badge-pref-lang');
+const btnPrefInputPerm = document.getElementById('btn-pref-input-perm');
+const badgePrefInputPerm = document.getElementById('badge-pref-input-perm');
+const prefPermHelp = document.getElementById('pref-perm-help');
+const btnPrefRestart = document.getElementById('btn-pref-restart');
+
+const btnToggleDesk = document.getElementById('btn-toggle-desk');
+const playMenuLabel = document.getElementById('play-menu-label');
+const playRoamSection = document.getElementById('play-roam-section');
+const playDeskSection = document.getElementById('play-desk-section');
 
 const whatsnewCard = document.getElementById('whatsnew-card');
 const wnBadge = document.getElementById('wn-badge');
@@ -200,6 +215,8 @@ const state = {
   waterReminder: Boolean(prefs.waterReminder),
   offworkTime: prefs.offworkTime || null,
   sizeKey: prefs.sizeKey || 'medium',
+  deskMode: Boolean(prefs.deskMode),
+  deskChar: prefs.deskChar || 'chiikawa',
   isDragging: false,
   guideTarget: null, // 'head' | 'belly' | null
   weeds: [], // active grass tufts for "🌿 一起拔草解压"
@@ -228,6 +245,91 @@ let focusPaused = false;
 let focusInterval = null;
 let lastWaterRemindMs = Date.now();
 let activeExternalCard = ''; // '' | 'fortune' | 'diary' | 'decide' | 'offwork'
+let inputPermGranted = true;
+let deskBurstTimer = null;
+
+const deskStage = new DeskStage(deskStageRoot, {
+  onSpawnBurst: (kind, count, ox, oy) => renderer.spawnBurst(kind, count, ox, oy),
+  onSay: (text, ms) => say(text, ms),
+  onSound: (kind) => {
+    if (kind === 'chime') audio.playHappyChime();
+    else if (kind === 'squeak') audio.playLiftSqueak();
+    else audio.playHappyChirp();
+  },
+  onCharChanged: (nextId) => {
+    state.deskChar = nextId;
+    savePrefs({ deskChar: nextId });
+    desktop.syncState({ desk_char: nextId });
+    syncDockStateUI();
+  },
+  getOsIdleSecs: isDesktop ? () => desktop.getSystemIdleSecs() : null,
+});
+
+function setDeskMode(enabled, playEntrance = true, notifyRust = true) {
+  state.deskMode = Boolean(enabled);
+  savePrefs({ deskMode: state.deskMode });
+  stageEl.classList.toggle('is-desk-mode', state.deskMode);
+
+  if (state.deskMode) {
+    stopWeedingGame(false);
+    if (state.mode === 'walk') {
+      state.mode = 'idle';
+    }
+    syncRustWalk();
+    petVisualEl?.classList.add('hidden');
+    deskStage.activate(state.deskChar, playEntrance);
+    if (notifyRust) {
+      desktop.setDeskMode(true, state.deskChar);
+    }
+    if (isDesktop) {
+      desktop.getInputStatus().then((granted) => {
+        inputPermGranted = Boolean(granted);
+        syncDockStateUI();
+      });
+    }
+  } else {
+    clearTimeout(deskBurstTimer);
+    deskStage.deactivate();
+    petVisualEl?.classList.remove('hidden');
+    if (notifyRust) {
+      desktop.setDeskMode(false, state.deskChar);
+    }
+    wakeRenderLoop();
+  }
+  syncDockStateUI();
+}
+
+function triggerDeskTypingBurst() {
+  if (!state.deskMode) return;
+  clearTimeout(deskBurstTimer);
+  deskStage._sweatCooldownUntilMs = 0; // Allow demo burst to always showcase the cute brief sweat!
+  const seq = [
+    ['A', 'left'],
+    ['S', 'left'],
+    ['J', 'right'],
+    ['D', 'left'],
+    ['K', 'right'],
+    ['SPACE', 'mid'],
+    ['E', 'left'],
+    ['I', 'right'],
+    ['F', 'left'],
+    ['L', 'right'],
+    ['W', 'left'],
+    ['↵', 'right'],
+    ['G', 'mid'],
+    ['O', 'right'],
+    ['R', 'left'],
+    ['U', 'right'],
+  ];
+  let idx = 0;
+  const step = () => {
+    if (!state.deskMode || idx >= seq.length) return;
+    const [k, z] = seq[idx++];
+    deskStage.handleKeyPress(k, z);
+    deskBurstTimer = setTimeout(step, 78);
+  };
+  step();
+}
 
 const SIZE_LABELS = {
   small: '迷你 (小)',
@@ -285,35 +387,79 @@ function syncDockStateUI() {
   toolsFocusIdle.classList.toggle('hidden', focusing);
   toolsFocusRunning.classList.toggle('hidden', !focusing);
   if (focusing) {
-    btnToolsPause.textContent = focusPaused ? '▶ 继续专注' : '⏸ 暂停专注';
+    btnToolsPause.textContent = t(focusPaused ? '▶ 继续专注' : '⏸ 暂停专注');
   }
   btnToolsAmbience.classList.toggle('is-on', ambMode !== 'off');
-  badgeToolsAmbience.textContent = AMBIENCE_LABELS[ambMode] || '关';
+  badgeToolsAmbience.textContent = t(AMBIENCE_LABELS[ambMode] || '关');
 
   btnToolsWater.classList.toggle('is-on', state.waterReminder);
-  badgeToolsWater.textContent = getWaterRemainingLabel();
+  badgeToolsWater.textContent = t(getWaterRemainingLabel());
 
   const ow = getOffworkStatus(state.offworkTime);
   btnToolsOffwork.classList.toggle('is-on', Boolean(state.offworkTime));
-  badgeToolsOffwork.textContent = ow ? ow.shortText : '未设';
+  badgeToolsOffwork.textContent = t(ow ? ow.shortText : '未设');
 
-  // Prefs popover: Roam / Sound / Power-save / Size switches
+  // Prefs popover: Roam / Sound / Power-save / Size / Language switches
   const roamOn = state.roamEnabled && !state.powerSave;
   btnPrefRoam.classList.toggle('is-on', roamOn);
   iconPrefRoam.textContent = state.roamEnabled ? '🐾' : '🏠';
-  lblPrefRoam.textContent = state.roamEnabled ? '自由漫步' : '安静蹲角';
+  lblPrefRoam.textContent = t(state.roamEnabled ? '自由漫步' : '安静蹲角');
 
   const soundOn = audio.enabled;
   btnPrefSound.classList.toggle('is-on', soundOn);
   iconPrefSound.textContent = soundOn ? '🔊' : '🔇';
-  lblPrefSound.textContent = soundOn ? '声音已开' : '已静音';
+  lblPrefSound.textContent = t(soundOn ? '声音已开' : '已静音');
 
   btnPrefPower.classList.toggle('is-on', state.powerSave);
-  lblPrefPower.textContent = state.powerSave ? '省电中' : '省电休眠';
+  lblPrefPower.textContent = t(state.powerSave ? '省电中' : '省电休眠');
 
-  badgePrefSize.textContent = SIZE_LABELS[state.sizeKey] || SIZE_LABELS.medium;
+  badgePrefSize.textContent = t(SIZE_LABELS[state.sizeKey] || SIZE_LABELS.medium);
   stageEl.classList.toggle('is-size-small', state.sizeKey === 'small');
+
+  if (btnPrefLang && badgePrefLang) {
+    const isTw = getLang() === 'zh-TW';
+    btnPrefLang.classList.toggle('is-on', isTw);
+    badgePrefLang.textContent = isTw ? '繁體中文' : '简体中文';
+  }
+
+  // Desk Mode vs Classic Roam Mode UI sync
+  if (btnToggleDesk && playRoamSection && playDeskSection) {
+    btnToggleDesk.classList.toggle('is-desk', state.deskMode);
+    btnToggleDesk.textContent = t(state.deskMode ? '🐾 自由漫步' : '⌨️ 工位模式');
+    playMenuLabel.textContent = t(
+      state.deskMode
+        ? state.deskChar === 'hachiware'
+          ? '⌨️ 小八工位'
+          : '⌨️ 吉伊工位'
+        : '🎮 和吉伊玩'
+    );
+    playRoamSection.classList.toggle('hidden', state.deskMode);
+    playDeskSection.classList.toggle('hidden', !state.deskMode);
+  }
+  if (btnPrefInputPerm && badgePrefInputPerm) {
+    const showPerm = isDesktop && state.deskMode;
+    btnPrefInputPerm.classList.toggle('hidden', !showPerm);
+    btnPrefInputPerm.classList.toggle('is-on', inputPermGranted);
+    badgePrefInputPerm.textContent = t(inputPermGranted ? '已开启 ✓' : '去授权');
+    if (prefPermHelp) {
+      prefPermHelp.classList.toggle('hidden', !(showPerm && !inputPermGranted));
+    }
+  }
 }
+
+function setAppLang(nextLang, syncRust = true) {
+  const applied = setLang(nextLang);
+  savePrefs({ lang: applied });
+  syncDockStateUI();
+  if (typeof isGuideActive === 'function' && isGuideActive() && guideStep >= 0) {
+    applyDomI18n(guideCard);
+  }
+  if (syncRust) {
+    desktop.syncState({ lang: applied });
+  }
+}
+
+setLang(prefs.lang || getLang());
 
 if (prefs.soundEnabled === true) {
   audio.setEnabled(true);
@@ -321,15 +467,27 @@ if (prefs.soundEnabled === true) {
 syncDockStateUI();
 
 desktop.getInitialConfig().then((cfg) => {
-  if (!cfg) return;
+  if (!cfg) {
+    if (state.deskMode) {
+      setDeskMode(true, true, false);
+    }
+    return;
+  }
   state.roamEnabled = Boolean(cfg.roam_enabled);
   state.powerSave = Boolean(cfg.power_save);
   state.waterReminder = Boolean(cfg.water_reminder);
   state.offworkTime = cfg.offwork_time || null;
   state.sizeKey = cfg.size_key || 'medium';
+  state.deskMode = Boolean(cfg.desk_mode);
+  state.deskChar = cfg.desk_char || 'chiikawa';
+  if (cfg.lang === 'zh-TW' || cfg.lang === 'zh-CN') {
+    setAppLang(cfg.lang, false);
+  }
   audio.setEnabled(Boolean(cfg.sound_enabled));
   syncDockStateUI();
-  if (state.powerSave) {
+  if (state.deskMode) {
+    setDeskMode(true, true, false);
+  } else if (state.powerSave) {
     setMode('sleep', 99999, null);
   }
 });
@@ -338,7 +496,7 @@ desktop.getInitialConfig().then((cfg) => {
 let bubbleTimeout = null;
 function say(text, durationMs = 2000) {
   if (!text) return;
-  bubbleEl.textContent = text;
+  bubbleEl.textContent = t(text);
   bubbleEl.classList.remove('hidden');
   state.talking = true;
   clearTimeout(bubbleTimeout);
@@ -356,6 +514,7 @@ function triggerSquish(amount = 0.75) {
 
 function syncRustWalk() {
   const walking =
+    !state.deskMode &&
     state.mode === 'walk' &&
     state.roamEnabled &&
     !state.powerSave &&
@@ -591,7 +750,7 @@ function clearGuideSpotlights() {
 function enterGuideSlimRibbon(text) {
   clearGuideSpotlights();
   guideCard.classList.add('is-slim');
-  guideSlimText.textContent = text;
+  guideSlimText.textContent = t(text);
   guideSlimText.classList.remove('hidden');
   btnGuideSkip.style.display = 'none';
   btnGuideNext.classList.remove('hidden');
@@ -624,36 +783,38 @@ function renderGuideStep(step) {
 
   if (step === 0) {
     state.guideTarget = 'head';
-    guideTitle.textContent = '① 摸摸吉伊的头';
-    guideSub.textContent = '轻点或在头顶轻抚试试♪';
+    guideTitle.textContent = t('① 摸摸吉伊的头');
+    guideSub.textContent = t('轻点或在头顶轻抚试试♪');
   } else if (step === 1) {
     state.guideTarget = 'belly';
     pokeCount = 0;
-    guideTitle.textContent = '② 逗逗小肚子';
-    guideSub.textContent = '连点小肚子 3 下看看反应 (0/3)';
+    guideTitle.textContent = t('② 逗逗小肚子');
+    guideSub.textContent = t('连点小肚子 3 下看看反应 (0/3)');
   } else if (step === 2) {
     state.guideTarget = null;
     stageEl.classList.add('guide-dim-others');
     btnDockPlay.classList.add('guide-pulse');
-    guideTitle.textContent = '③ 新面板 · 🎮 玩耍箱';
-    guideSub.textContent = '点底部闪烁的 🎮 看看拔草与抽签';
+    guideTitle.textContent = t('③ 玩耍箱 · ⌨️工位 & 拔草');
+    guideSub.textContent = t('点底部闪烁的 🎮 进工位打工/拔草/抽签');
   } else if (step === 3) {
     state.guideTarget = null;
     stageEl.classList.add('guide-dim-others');
     btnDockTools.classList.add('guide-pulse');
-    guideTitle.textContent = '④ 专注钟 & 日常提醒';
-    guideSub.textContent = '点闪烁的 ⏱ 一键打工/喝水/下班';
+    guideTitle.textContent = t('④ 专注钟 & 白噪音提醒');
+    guideSub.textContent = t('点闪烁的 ⏱ 专注/白噪音/喝水/下班');
   } else if (step === 4) {
     state.guideTarget = null;
-    guideTitle.textContent = '⑤ 拖我换位置 · 随时陪你';
-    guideSub.textContent = '拖近底边贴边 · 🍰投喂 📓本本 ⚙️开关';
+    guideTitle.textContent = t('⑤ 拖我换位置 · 随时陪你');
+    guideSub.textContent = t('拖近底边贴边 · ⚙️ 可切繁體中文与大小');
   }
 
+  applyDomI18n(guideCard);
   updateOverlayLock();
 }
 
 function startOnboarding() {
   if (state.powerSave) setPowerSave(false);
+  if (state.deskMode) setDeskMode(false, false, true);
   guideResumeStep = -1;
   closeAllCards();
   stopWeedingGame(false);
@@ -700,8 +861,8 @@ function advanceGuideWithFeedback(doneTitle, doneSub, delayMs = 1150) {
     dots[guideStep].classList.remove('is-active');
     dots[guideStep].classList.add('is-done');
   }
-  guideTitle.textContent = doneTitle;
-  guideSub.textContent = doneSub;
+  guideTitle.textContent = t(doneTitle);
+  guideSub.textContent = t(doneSub);
   const next = guideStep + 1;
   guideAdvanceTimer = setTimeout(() => {
     if (isGuideActive()) {
@@ -748,7 +909,9 @@ function startWeedingGame() {
     pulled: false,
   }));
 
-  weedProgressEl.textContent = luckyIndex >= 0 ? '🍀 藏着稀有四叶草！ (0/5)' : '🌿 点小草拔掉它 (0/5)';
+  weedProgressEl.textContent = t(
+    luckyIndex >= 0 ? '🍀 藏着稀有四叶草！ (0/5)' : '🌿 点小草拔掉它 (0/5)'
+  );
   weedPill.classList.remove('hidden');
   stageEl.classList.add('is-weeding');
   setMode('idle', 999, null);
@@ -803,7 +966,7 @@ function pullWeedById(weedId) {
   }
 
   const pulledCount = state.weeds.filter((w) => w.pulled).length;
-  weedProgressEl.textContent = `🌿 点小草拔掉它 (${pulledCount}/5)`;
+  weedProgressEl.textContent = t(`🌿 点小草拔掉它 (${pulledCount}/5)`);
   setMode('happy', 1.2, null);
 
   if (pulledCount >= state.weeds.length) {
@@ -844,6 +1007,9 @@ function isPointOnChiikawa(clientX, clientY) {
   const rect = canvasEl.getBoundingClientRect();
   const nx = (clientX - rect.left) / rect.width;
   const ny = (clientY - rect.top) / rect.height;
+  if (state.deskMode) {
+    return nx >= 0.06 && nx <= 0.94 && ny >= 0.14 && ny <= 0.88;
+  }
   return nx >= 0.2 && nx <= 0.8 && ny >= 0.2 && ny <= 0.86;
 }
 
@@ -851,6 +1017,9 @@ function isPointOnHead(clientX, clientY) {
   const rect = canvasEl.getBoundingClientRect();
   const nx = (clientX - rect.left) / rect.width;
   const ny = (clientY - rect.top) / rect.height;
+  if (state.deskMode) {
+    return nx >= 0.22 && nx <= 0.78 && ny >= 0.16 && ny <= 0.56;
+  }
   return nx >= 0.24 && nx <= 0.76 && ny >= 0.22 && ny <= 0.54;
 }
 
@@ -1020,7 +1189,13 @@ window.addEventListener('pointermove', (e) => {
     if (petReversals >= 2 && petStrokeAccum >= 68 && now - lastPetRewardMs > 1200) {
       petStrokeAccum = 0;
       petReversals = 0;
-      rewardHeadPet(true);
+      if (state.deskMode) {
+        lastPetRewardMs = now;
+        trackDiary('pets', 1);
+        deskStage.triggerHeadPet();
+      } else {
+        rewardHeadPet(true);
+      }
     }
   } else if (now - lastPetStrokeMs > 600) {
     petStrokeAccum = 0;
@@ -1031,6 +1206,7 @@ window.addEventListener('pointermove', (e) => {
   const onBody = isPointOnChiikawa(e.clientX, e.clientY);
   const shakeSign = dx > 7 ? 1 : dx < -7 ? -1 : 0;
   if (
+    !state.deskMode &&
     onBody &&
     shakeSign !== 0 &&
     !pointerDown &&
@@ -1071,6 +1247,41 @@ window.addEventListener('pointerup', (e) => {
 
   if (!isPointOnChiikawa(e.clientX, e.clientY)) return;
   markActivePlay();
+
+  // Desk Worker Mode click interactions (tap keyboard -> type key! tap head -> healing petting hand! double-tap -> shift handoff!)
+  if (state.deskMode) {
+    const rect = canvasEl.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    if (ny >= 0.58) {
+      if (nx >= 0.77) {
+        deskStage.handleMouseClick('left');
+      } else {
+        const zone = nx < 0.36 ? 'left' : nx > 0.56 ? 'right' : 'mid';
+        const sampleKeys =
+          zone === 'left'
+            ? ['A', 'S', 'D', 'F', 'E', 'W']
+            : zone === 'right'
+              ? ['J', 'K', 'L', 'O', 'P', '↵']
+              : ['SPACE', 'G', 'H', 'T', 'N'];
+        const pick = sampleKeys[Math.floor(Math.random() * sampleKeys.length)];
+        deskStage.handleKeyPress(pick, zone);
+      }
+      return;
+    }
+
+    const now = performance.now();
+    if (now - lastHeadClickMs < 320) {
+      lastHeadClickMs = 0;
+      deskStage.triggerShiftHandoff();
+    } else {
+      lastHeadClickMs = now;
+      trackDiary('pets', 1);
+      deskStage.triggerHeadPet();
+    }
+    return;
+  }
+
   triggerSquish(0.85);
 
   if (state.powerSave) {
@@ -1142,8 +1353,8 @@ function handlePetDropped() {
 
   if (guideStep === 4 && !guideLocked) {
     setMode('idle', 999, null);
-    guideTitle.textContent = '✓ 贴边超顺滑！以后请多关照';
-    guideSub.textContent = '点右上角「开始陪伴 ♪」即可开始啦';
+    guideTitle.textContent = t('✓ 贴边超顺滑！以后请多关照');
+    guideSub.textContent = t('点右上角「开始陪伴 ♪」即可开始啦');
     return;
   }
 
@@ -1194,11 +1405,12 @@ function openExternalOrFallbackCard(cardName, localEl, data = {}) {
     activeExternalCard = cardName;
     syncDockStateUI();
     updateOverlayLock();
-    desktop.openCardPanel(cardName, data);
+    desktop.openCardPanel(cardName, { ...data, lang: getLang() });
   } else {
     activeExternalCard = '';
     stageEl.classList.add('side-left');
     localEl.classList.remove('hidden');
+    applyDomI18n(localEl);
     syncDockStateUI();
     updateOverlayLock();
   }
@@ -1282,25 +1494,23 @@ desktop.onPanelAction((action) => {
     audio.playHappyChime();
   } else if (action.type === 'offwork-saved') {
     saveOffworkTime(action.time || null);
-  } else if (action.type === 'whatsnew-try-ramen') {
-    state.treat = 'ramen';
-    state.eatQuiet = false;
-    setMode('eat', 5.8, '吸溜吸溜…专属郎拉面立绘♪');
-    renderer.spawnBurst('heart', 4, 0, -96);
-    audio.playMunch();
-  } else if (action.type === 'whatsnew-try-cameo') {
-    triggerFriendCameo(null, false);
-  } else if (action.type === 'whatsnew-try-rain') {
-    const next = audio.getAmbience() === 'rain' ? 'off' : 'rain';
-    audio.setAmbience(next);
-    syncDockStateUI();
-    say(next === 'rain' ? '🌧️ 正在播放轻柔细雨白噪音♪' : '已关闭细雨白噪音', 1800);
   } else if (action.type === 'whatsnew-done') {
     markCurrentVersionSeen();
-    setMode('celebrate', 3.6, `v${APP_VERSION} 升级完成，请多关照♪`);
-    renderer.spawnBurst('sparkle', 7, 0, -104);
-    renderer.spawnBurst('heart', 5, 0, -96);
-    audio.playHappyChime();
+    clearTimeout(wnReopenTimer);
+    if (state.deskMode) {
+      deskStage.handleKeyPress('↵', 'right');
+      say(`v${APP_VERSION} 升级完成，一起打工吧♪`, 2600);
+      renderer.spawnBurst('sparkle', 7, 0, -104);
+      renderer.spawnBurst('heart', 5, 0, -96);
+      audio.playHappyChime();
+    } else {
+      setMode('celebrate', 3.6, `v${APP_VERSION} 升级完成，请多关照♪`);
+      renderer.spawnBurst('sparkle', 7, 0, -104);
+      renderer.spawnBurst('heart', 5, 0, -96);
+      audio.playHappyChime();
+    }
+  } else if (action.type.startsWith('whatsnew-')) {
+    handleWhatsNewTryAction(action.type, Number(action.pageIndex ?? 0));
   }
 });
 
@@ -1364,6 +1574,9 @@ desktop.onHoverChange((hovering) => {
     return;
   }
   const hasPopover = hasDockPopover() || hasBlockingCard();
+  if (hovering && state.deskMode && !hasPopover) {
+    deskStage.triggerGentleBlink(80, 8000);
+  }
   if (hovering || hasPopover) {
     if (hasPopover) {
       stageEl.classList.add('show-dock');
@@ -1658,28 +1871,114 @@ function openOffworkCard() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// VERSION UPGRADE "WHAT'S NEW" INTERACTIVE TOUR (v1.0.0 -> v1.1.0)
+// VERSION UPGRADE "WHAT'S NEW" INTERACTIVE TOUR (v1.2.0 Desk Worker Edition)
 // ─────────────────────────────────────────────────────────────────────────────
 let localWnPageIdx = 0;
+let lastWnFromVersion = null;
+let wnReopenTimer = null;
+
+function ensureDeskForTour(pageIndex, playEntrance, afterEnter) {
+  if (!state.deskMode) {
+    setDeskMode(true, playEntrance, true);
+    if (isDesktop) {
+      // Entering Desk Mode resizes main window & hides panel in Rust; re-anchor tour card smoothly!
+      clearTimeout(wnReopenTimer);
+      wnReopenTimer = setTimeout(() => {
+        openWhatsNewTour(lastWnFromVersion, pageIndex);
+      }, 170);
+    }
+    if (afterEnter) {
+      setTimeout(() => {
+        if (state.deskMode) afterEnter();
+      }, 220);
+    }
+  } else if (afterEnter) {
+    afterEnter();
+  }
+}
+
+function handleWhatsNewTryAction(type, pageIndex = 0) {
+  markActivePlay();
+  if (type === 'whatsnew-try-desk') {
+    if (!state.deskMode) {
+      ensureDeskForTour(pageIndex, true, () => {
+        say('⌨️ 欢迎来到工位！现在敲敲键盘试试♪', 2400);
+      });
+    } else {
+      deskStage.triggerHeadPet();
+      say('⌨️ 已在工位啦，敲键盘或点我头顶试试♪', 2200);
+    }
+  } else if (type === 'whatsnew-try-burst') {
+    ensureDeskForTour(pageIndex, false, () => {
+      triggerDeskTypingBurst();
+    });
+  } else if (type === 'whatsnew-try-handoff') {
+    ensureDeskForTour(pageIndex, false, () => {
+      deskStage.triggerShiftHandoff();
+    });
+  } else if (type === 'whatsnew-try-fish') {
+    ensureDeskForTour(pageIndex, false, () => {
+      deskStage.triggerSlackFish(true);
+    });
+  } else if (type === 'whatsnew-try-lang') {
+    const next = getLang() === 'zh-TW' ? 'zh-CN' : 'zh-TW';
+    setAppLang(next, true);
+    if (isDesktop) {
+      openWhatsNewTour(lastWnFromVersion, pageIndex);
+    } else {
+      renderLocalWhatsNew(lastWnFromVersion, pageIndex);
+    }
+    say(next === 'zh-TW' ? '🌐 已切換為繁體中文♪' : '🌐 已切换为简体中文♪', 1800);
+  } else if (type === 'whatsnew-try-offwork') {
+    ensureDeskForTour(pageIndex, false, () => {
+      deskStage.triggerOffworkKick(false);
+    });
+  } else if (type === 'whatsnew-try-ramen') {
+    if (state.deskMode) setDeskMode(false, false, true);
+    state.treat = 'ramen';
+    state.eatQuiet = false;
+    setMode('eat', 5.8, '吸溜吸溜…专属郎拉面立绘♪');
+    renderer.spawnBurst('heart', 4, 0, -96);
+    audio.playMunch();
+  } else if (type === 'whatsnew-try-cameo') {
+    if (state.deskMode) setDeskMode(false, false, true);
+    triggerFriendCameo(null, false);
+  } else if (type === 'whatsnew-try-rain') {
+    const next = audio.getAmbience() === 'rain' ? 'off' : 'rain';
+    audio.setAmbience(next);
+    syncDockStateUI();
+    say(next === 'rain' ? '🌧️ 正在播放轻柔细雨白噪音♪' : '已关闭细雨白噪音', 1800);
+  } else if (type === 'whatsnew-open-decide') {
+    markCurrentVersionSeen();
+    openDecideCard();
+  } else if (type === 'whatsnew-open-todos') {
+    markCurrentVersionSeen();
+    openDiaryCard('todos');
+  } else if (type === 'whatsnew-open-fortune') {
+    markCurrentVersionSeen();
+    openDailyFortune(false);
+  }
+}
 
 function renderLocalWhatsNew(fromVersion = null, pageIndex = 0) {
   const rel = getLatestRelease();
+  if (fromVersion !== undefined) lastWnFromVersion = fromVersion;
   localWnPageIdx = Math.max(0, Math.min(rel.pages.length - 1, pageIndex));
   const page = rel.pages[localWnPageIdx];
-  wnBadge.textContent = `✨ ${rel.badge}`;
+  wnBadge.textContent = t(`✨ ${rel.badge}`);
   wnSub.textContent =
-    fromVersion && fromVersion !== APP_VERSION
-      ? `已从 v${fromVersion} 升级至 v${APP_VERSION}`
-      : `当前版本 v${APP_VERSION} · 新增玩法一览`;
-  wnPageTitle.textContent = page.title;
+    lastWnFromVersion && lastWnFromVersion !== APP_VERSION
+      ? t(`已从 v${lastWnFromVersion} 升级至 v${APP_VERSION}`)
+      : t(`当前版本 v${APP_VERSION} · 新增玩法一览`);
+  wnPageTitle.textContent = t(page.title);
   wnList.innerHTML = page.items
     .map(
       (it) => `
       <div class="wn-item">
         <span class="wn-icon">${it.icon}</span>
         <div class="wn-body">
-          <div class="wn-name">${it.name}</div>
-          <div class="wn-desc">${it.desc}</div>
+          <div class="wn-name">${t(it.name)}</div>
+          <div class="wn-desc">${t(it.desc)}</div>
         </div>
       </div>`
     )
@@ -1687,7 +1986,9 @@ function renderLocalWhatsNew(fromVersion = null, pageIndex = 0) {
   wnTryRow.innerHTML = page.actions
     .map(
       (act) =>
-        `<button class="wn-try-btn" type="button" data-action="${act.type}">${act.label}</button>`
+        `<button class="wn-try-btn" type="button" data-action="${act.type}">${
+          act.type === 'whatsnew-try-lang' && getLang() === 'zh-TW' ? '🌐 切回简体' : t(act.label)
+        }</button>`
     )
     .join('');
   wnDots.innerHTML = rel.pages
@@ -1697,19 +1998,22 @@ function renderLocalWhatsNew(fromVersion = null, pageIndex = 0) {
     )
     .join('');
   btnWnPrev.classList.toggle('hidden', localWnPageIdx === 0);
-  btnWnNext.textContent = localWnPageIdx === rel.pages.length - 1 ? '开始体验 ♪' : '下一页 →';
+  btnWnNext.textContent = t(localWnPageIdx === rel.pages.length - 1 ? '开始体验 ♪' : '下一页 →');
 }
 
-function openWhatsNewTour(fromVersion = null) {
+function openWhatsNewTour(fromVersion = null, pageIndex = 0) {
   markActivePlay();
+  clearTimeout(wnReopenTimer);
+  lastWnFromVersion = fromVersion;
   if (state.powerSave) setPowerSave(false);
   if (isGuideActive()) finishOnboarding(false);
   stopWeedingGame(false);
   if (!isDesktop) {
-    renderLocalWhatsNew(fromVersion, 0);
+    renderLocalWhatsNew(fromVersion, pageIndex);
   }
   openExternalOrFallbackCard('whatsnew', whatsnewCard, {
     fromVersion,
+    pageIndex,
     offworkTime: state.offworkTime,
   });
 }
@@ -1776,10 +2080,15 @@ setInterval(() => {
     const st = getOffworkStatus(state.offworkTime);
     if (st?.justReached && offworkNotifiedDate !== today) {
       offworkNotifiedDate = today;
-      setMode('celebrate', 6.5, '🎉 到点下班啦！今天辛苦啦♪');
-      renderer.spawnBurst('sparkle', 8, 0, -104);
-      renderer.spawnBurst('heart', 6, 0, -96);
-      audio.playHappyChime();
+      if (state.deskMode) {
+        deskStage.triggerOffworkKick(false);
+        say('🎉 到点下班啦！蹬桌下班!!', 3200);
+      } else {
+        setMode('celebrate', 6.5, '🎉 到点下班啦！今天辛苦啦♪');
+        renderer.spawnBurst('sparkle', 8, 0, -104);
+        renderer.spawnBurst('heart', 6, 0, -96);
+        audio.playHappyChime();
+      }
     }
   }
 }, 30000);
@@ -1914,7 +2223,7 @@ function bindFastTap(el, fn) {
 btnDockPlay.addEventListener('click', () => {
   toggleDockPopover(playMenu);
   if (guideStep === 2 && !playMenu.classList.contains('hidden')) {
-    enterGuideSlimRibbon('✓ 拔草/抽签都在这');
+    enterGuideSlimRibbon('✓ ⌨️工位/拔草/抽签都在这');
   }
 });
 btnDockTreat.addEventListener('click', () => toggleDockPopover(treatMenu));
@@ -1932,6 +2241,28 @@ btnDockDiary.addEventListener('click', () => {
   }
 });
 btnDockPrefs.addEventListener('click', () => toggleDockPopover(prefsMenu));
+
+// ⌨️ Desk Mode toggle & Desk actions inside Play popover
+if (btnToggleDesk) {
+  btnToggleDesk.addEventListener('click', () => {
+    markActivePlay();
+    closeAllCards();
+    setDeskMode(!state.deskMode, true, true);
+  });
+}
+playMenu.querySelectorAll('[data-desk]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const act = btn.dataset.desk;
+    closeAllCards();
+    if (!state.deskMode) setDeskMode(true, false, true);
+    if (act === 'handoff') deskStage.triggerShiftHandoff();
+    else if (act === 'fish') deskStage.triggerSlackFish(true);
+    else if (act === 'tea') deskStage.triggerTeaBreak(true);
+    else if (act === 'phone') deskStage.triggerSneakPhone(true);
+    else if (act === 'offwork') deskStage.triggerOffworkKick(false);
+    else if (act === 'burst') triggerDeskTypingBurst();
+  });
+});
 
 // 🎮 Play Popover items
 playMenu.querySelectorAll('[data-play]').forEach((btn) => {
@@ -1990,6 +2321,32 @@ btnPrefSound.addEventListener('click', () => toggleSound());
 btnPrefPower.addEventListener('click', () => setPowerSave(!state.powerSave));
 btnPrefGuide.addEventListener('click', () => startOnboarding());
 btnPrefVersion.addEventListener('click', () => openWhatsNewTour(null));
+if (btnPrefInputPerm) {
+  btnPrefInputPerm.addEventListener('click', async () => {
+    const granted = await desktop.requestInputPermission();
+    inputPermGranted = Boolean(granted);
+    syncDockStateUI();
+    if (inputPermGranted) {
+      closeAllCards();
+      say('⌨️ 全局敲键同步已开启♪', 2000);
+    } else {
+      say('请在「输入监控」勾选后点下方重启生效♪', 3200);
+    }
+  });
+}
+if (btnPrefRestart) {
+  btnPrefRestart.addEventListener('click', () => {
+    desktop.restartApp();
+  });
+}
+if (btnPrefLang) {
+  btnPrefLang.addEventListener('click', () => {
+    markActivePlay();
+    const next = getLang() === 'zh-TW' ? 'zh-CN' : 'zh-TW';
+    setAppLang(next, true);
+    say(next === 'zh-TW' ? '🌐 已切換為繁體中文♪' : '🌐 已切换为简体中文♪', 1600);
+  });
+}
 btnPrefSize.addEventListener('click', async () => {
   markActivePlay();
   // Collapse side panel cleanly first so the window resizes cleanly to the new base preset
@@ -2078,16 +2435,21 @@ bindFastTap(btnWnClose, () => {
   closeAllCards();
 });
 btnWnPrev.addEventListener('click', () => {
-  if (localWnPageIdx > 0) renderLocalWhatsNew(null, localWnPageIdx - 1);
+  if (localWnPageIdx > 0) renderLocalWhatsNew(lastWnFromVersion, localWnPageIdx - 1);
 });
 btnWnNext.addEventListener('click', () => {
   const rel = getLatestRelease();
   if (localWnPageIdx < rel.pages.length - 1) {
-    renderLocalWhatsNew(null, localWnPageIdx + 1);
+    renderLocalWhatsNew(lastWnFromVersion, localWnPageIdx + 1);
   } else {
     markCurrentVersionSeen();
     closeAllCards();
-    setMode('celebrate', 3.6, `v${APP_VERSION} 升级完成，请多关照♪`);
+    if (state.deskMode) {
+      deskStage.handleKeyPress('↵', 'right');
+      say(`v${APP_VERSION} 升级完成，一起打工吧♪`, 2600);
+    } else {
+      setMode('celebrate', 3.6, `v${APP_VERSION} 升级完成，请多关照♪`);
+    }
     renderer.spawnBurst('sparkle', 7, 0, -104);
     renderer.spawnBurst('heart', 5, 0, -96);
     audio.playHappyChime();
@@ -2097,29 +2459,7 @@ wnTryRow.addEventListener('click', (e) => {
   const btn = e.target.closest('.wn-try-btn');
   if (!btn) return;
   const type = btn.dataset.action;
-  if (type === 'whatsnew-try-ramen') {
-    state.treat = 'ramen';
-    state.eatQuiet = false;
-    setMode('eat', 5.8, '吸溜吸溜…专属郎拉面立绘♪');
-    renderer.spawnBurst('heart', 4, 0, -96);
-    audio.playMunch();
-  } else if (type === 'whatsnew-try-cameo') {
-    triggerFriendCameo(null, false);
-  } else if (type === 'whatsnew-try-rain') {
-    const next = audio.getAmbience() === 'rain' ? 'off' : 'rain';
-    audio.setAmbience(next);
-    syncDockStateUI();
-    say(next === 'rain' ? '🌧️ 正在播放轻柔细雨白噪音♪' : '已关闭细雨白噪音', 1800);
-  } else if (type === 'whatsnew-open-decide') {
-    markCurrentVersionSeen();
-    openDecideCard();
-  } else if (type === 'whatsnew-open-todos') {
-    markCurrentVersionSeen();
-    openDiaryCard('todos');
-  } else if (type === 'whatsnew-open-fortune') {
-    markCurrentVersionSeen();
-    openDailyFortune(false);
-  }
+  if (type) handleWhatsNewTryAction(type, localWnPageIdx);
 });
 
 offworkCard.querySelectorAll('.ow-preset').forEach((btn) => {
@@ -2149,9 +2489,71 @@ bindFastTap(btnGuideDone, () => {
   if (isGuideActive()) finishOnboarding(true);
 });
 
+// Global & Local Keyboard / Mouse Sync for Desk Worker Mode
+desktop.onGlobalKey(({ key, zone }) => {
+  if (state.deskMode) {
+    deskStage.handleKeyPress(key, zone);
+  }
+});
+desktop.onGlobalMouse(({ button }) => {
+  if (state.deskMode) {
+    deskStage.handleMouseClick(button);
+  }
+});
+desktop.onInputPermissionChanged((granted) => {
+  inputPermGranted = Boolean(granted);
+  syncDockStateUI();
+  if (granted && state.deskMode) {
+    say('⌨️ 全局敲键同步已生效♪', 2000);
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if (!state.deskMode) return;
+  if (isDesktop && inputPermGranted) return; // Avoid double-trigger when OS global tap is active
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  const k = e.key === ' ' ? 'SPACE' : e.key === 'Enter' ? '↵' : e.key === 'Backspace' ? '⌫' : e.key.toUpperCase();
+  const leftKeys = 'QWERASDFZXCV1234TABESC';
+  const rightKeys = 'UIOPJKLM890↵⌫←→↑↓';
+  const zone = leftKeys.includes(k) ? 'left' : rightKeys.includes(k) ? 'right' : 'mid';
+  deskStage.handleKeyPress(k.length <= 5 ? k : '✦', zone);
+});
+
 // System Tray & Right-Click Menu Commands
 desktop.onCommand((cmd, payload) => {
   switch (cmd) {
+    case 'lang-changed':
+      setAppLang(String(payload || 'zh-CN'), false);
+      say(payload === 'zh-TW' ? '🌐 已切換為繁體中文♪' : '🌐 已切换为简体中文♪', 1600);
+      break;
+    case 'desk-mode':
+      closeAllCards();
+      setDeskMode(Boolean(payload), true, false);
+      break;
+    case 'desk-handoff':
+      closeAllCards();
+      if (!state.deskMode) {
+        setDeskMode(true, false, true);
+        setTimeout(() => deskStage.triggerShiftHandoff(), 220);
+      } else {
+        deskStage.triggerShiftHandoff();
+      }
+      break;
+    case 'desk-offwork-demo':
+      closeAllCards();
+      if (!state.deskMode) {
+        setDeskMode(true, false, true);
+        setTimeout(() => deskStage.triggerOffworkKick(false), 220);
+      } else {
+        deskStage.triggerOffworkKick(false);
+      }
+      break;
+    case 'desk-quit-anim':
+      closeAllCards();
+      if (state.deskMode) {
+        deskStage.triggerOffworkKick(true);
+      }
+      break;
     case 'pose':
       triggerPose(payload);
       break;
@@ -2271,6 +2673,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function isActivelyAnimating() {
+  if (state.deskMode) {
+    return renderer.particles.length > 0;
+  }
   if (state.powerSave) {
     return renderer.hasActiveFx(state);
   }
@@ -2307,8 +2712,8 @@ function tick(now) {
   const animDt = Math.min(realDt, 0.12);
   state.time += realDt;
 
-  // Natural zero-jitter eye blinking + occasional cute double-blink during calm idle
-  if (state.mode === 'idle' && !state.isDragging) {
+  // Natural zero-jitter eye blinking + occasional cute double-blink during calm idle (classic mode only)
+  if (!state.deskMode && state.mode === 'idle' && !state.isDragging) {
     state.blinkTimer -= realDt;
     if (state.blinkTimer <= 0) {
       if (state.isBlinking) {
@@ -2355,11 +2760,13 @@ function tick(now) {
     state.cameo.elapsed += animDt;
     if (state.cameo.elapsed >= state.cameo.duration) {
       state.cameo = null;
+      renderer.releaseCameos();
     }
   }
 
-  // Slow, unobtrusive circadian transitions
+  // Slow, unobtrusive circadian transitions (paused in Desk Mode, which has its own worker rhythm!)
   if (
+    !state.deskMode &&
     !isGuideActive() &&
     state.weeds.length === 0 &&
     !state.isDragging &&
@@ -2373,14 +2780,20 @@ function tick(now) {
   }
 
   renderer.updateParticles(animDt, state);
-  renderer.render(state);
+  if (state.deskMode) {
+    // In Desk Mode, body/keyboard/chair are pure DOM+SVG+CSS; only touch <canvas> for burst particles!
+    renderer.renderFxOnly(state);
+  } else {
+    renderer.render(state);
+  }
 
   // Schedule next frame:
   // - Active physics / FX: smooth 45 FPS via rAF
-  // - Calm / sleep / study / pochette / quiet-eat: sleep until exact next blink or mode transition!
+  // - Desk Mode with no burst particles: 100% asleep (0 timer wakeups until spawnBurst / exit Desk Mode!)
+  // - Classic calm / sleep / study / pochette / quiet-eat: sleep until exact next blink or mode transition!
   if (isActivelyAnimating()) {
     loopRafId = requestAnimationFrame(tick);
-  } else {
+  } else if (!state.deskMode) {
     let nextDelayMs = MAX_CALM_SLEEP_MS;
     if (state.mode === 'idle' && !state.isDragging) {
       nextDelayMs = Math.min(nextDelayMs, Math.max(25, Math.ceil(state.blinkTimer * 1000)));

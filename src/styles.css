@@ -627,11 +627,9 @@ body:not(.is-desktop):not(.is-panel-view) .pet-stage.side-right .side-column {
   gap: 3px;
   padding: 3px 6px;
   border-radius: 999px;
-  background: var(--panel-bg);
+  background: rgba(255, 250, 245, 0.98);
   border: 1.5px solid var(--panel-border);
   box-shadow: 0 6px 18px rgba(42, 28, 25, 0.18);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -1815,4 +1813,842 @@ body:not(.is-desktop) .mini-dock {
   .web-hint {
     display: none;
   }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DESK WORKER MODE (⌨️ 吉伊 ↔ 小八 工位打工模式 — Zero-Leak DOM + SVG + CSS)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.pet-visual.hidden,
+.desk-stage-root.hidden {
+  display: none !important;
+}
+
+.pop-mode-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  background: linear-gradient(180deg, #ffe7ee 0%, #ffd0df 100%);
+  color: var(--ink);
+  font-size: 9.2px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.14s ease;
+}
+
+.pop-mode-pill.is-desk {
+  background: linear-gradient(180deg, #dff2ff 0%, #bfe4ff 100%);
+}
+
+.pop-mode-pill:hover,
+.pop-mode-pill.is-hovered {
+  transform: scale(1.04);
+}
+
+.pop-item.is-highlight {
+  background: linear-gradient(180deg, #fff5f8 0%, #ffe6ee 100%);
+  border-color: rgba(217, 65, 84, 0.34);
+}
+
+.desk-stage-root {
+  --desk-scale: 1;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.desk-scene {
+  position: relative;
+  width: 280px;
+  height: 240px;
+  flex-shrink: 0;
+  transform: scale(var(--desk-scale, 1));
+  transform-origin: bottom center;
+  overflow: hidden;
+}
+
+/* Per-Character Pastel Themes (Chiikawa Strawberry Pink / Hachiware Sky Blue) */
+.desk-scene.theme-chiikawa {
+  --chair-fill: #ffbfd0;
+  --chair-cushion: #ffd6e2;
+  --chair-seat: #ffaec4;
+  --kb-deck: #fff5f8;
+  --kb-base: #f2c7d4;
+  --kb-well: #f8dfe7;
+  --kb-cap: #ffffff;
+  --kb-cap-side: #ebd2db;
+  --kb-accent: #ffbfd0;
+  --kb-accent-side: #e999b0;
+  --kb-glow: #ff7fa3;
+  --kb-glow-soft: rgba(255, 127, 163, 0.45);
+  --mouse-fill: #ffd8e3;
+}
+
+.desk-scene.theme-hachiware {
+  --chair-fill: #a8daff;
+  --chair-cushion: #cdeaff;
+  --chair-seat: #8ecbff;
+  --kb-deck: #f4faff;
+  --kb-base: #bddcf5;
+  --kb-well: #dceefa;
+  --kb-cap: #ffffff;
+  --kb-cap-side: #cddfed;
+  --kb-accent: #a8daff;
+  --kb-accent-side: #7bbbe8;
+  --kb-glow: #58aef5;
+  --kb-glow-soft: rgba(88, 174, 245, 0.45);
+  --mouse-fill: #cdeaff;
+}
+
+/* Swivel Chair (tucked cozily right behind centered character at X=121) */
+.desk-chair-wrap {
+  position: absolute;
+  left: 68px;
+  top: 50px;
+  width: 122px;
+  height: 142px;
+  z-index: 2;
+  transition: transform 0.55s cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+
+.desk-chair-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.chair-back-fill {
+  fill: var(--chair-fill);
+  stroke: var(--ink);
+  stroke-width: 2.8;
+  stroke-linejoin: round;
+  transition: fill 0.45s ease;
+}
+
+.chair-cushion-fill {
+  fill: var(--chair-cushion);
+  transition: fill 0.45s ease;
+}
+
+.chair-seat-fill {
+  fill: var(--chair-seat);
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  transition: fill 0.45s ease;
+}
+
+/* Main Character & High-Five Partner (exact center X=121 matching keyboard center!) */
+.desk-char-wrap {
+  position: absolute;
+  left: 55px;
+  top: 40px;
+  width: 132px;
+  height: 132px;
+  z-index: 4;
+  transform-origin: center bottom;
+  transition: transform 0.45s cubic-bezier(0.34, 1.36, 0.64, 1), opacity 0.25s ease;
+}
+
+.desk-partner-wrap {
+  position: absolute;
+  left: 58px;
+  top: 48px;
+  width: 126px;
+  height: 126px;
+  z-index: 5;
+  transform: translate3d(-155px, 6px, 0);
+  opacity: 0;
+  transition: transform 0.8s cubic-bezier(0.34, 1.24, 0.64, 1), opacity 0.3s ease;
+}
+
+/* Organic Animated Sweat Drops Overlay (zero harsh pose snap!) */
+.desk-sweat-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.desk-sweat-fx.is-active {
+  opacity: 1;
+}
+
+.desk-sweat-fx svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.desk-sweat-fx.is-active .sw-drop {
+  animation: sweatDropPop 0.72s ease-out infinite;
+}
+
+.desk-sweat-fx.is-active .d2 {
+  animation-delay: 0.24s;
+}
+
+.desk-sweat-fx.is-active .d3 {
+  animation-delay: 0.46s;
+}
+
+@keyframes sweatDropPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.65);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(2px, 2px, 0) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(5px, 12px, 0) scale(0.82);
+  }
+}
+
+.desk-partner-wrap.hidden {
+  display: none;
+}
+
+.desk-char-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  -webkit-user-drag: none;
+}
+
+/* Calm Breathing & Pose Animations (Pure GPU CSS, 0 Canvas calls!) */
+.desk-scene.is-idle .desk-char-wrap {
+  animation: deskIdleBreath 4.2s ease-in-out infinite;
+}
+
+.desk-scene.is-typing .desk-char-wrap {
+  animation: deskTypeBob 0.34s ease-in-out infinite;
+}
+
+.desk-scene.is-sweat .desk-char-wrap {
+  animation: deskSweatBob 0.28s ease-in-out infinite;
+}
+
+.desk-scene.is-cheer .desk-char-wrap {
+  animation: deskCheerPop 0.56s cubic-bezier(0.28, 1.45, 0.5, 1);
+}
+
+@keyframes deskCheerPop {
+  0% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  35% { transform: translate3d(0, -4px, 0) scale(1.03, 0.98); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+
+.desk-scene.is-sleep .desk-char-wrap {
+  transform: translate3d(0, 14px, 0) scale(1.02, 0.96);
+  animation: deskSleepBreath 4.2s ease-in-out infinite;
+}
+
+.desk-scene.is-pet .desk-char-wrap {
+  animation: deskPetSquish 0.72s ease-in-out infinite;
+}
+
+.desk-scene.is-tea .desk-char-wrap {
+  animation: deskTeaSip 2.6s ease-in-out infinite;
+}
+
+.desk-scene.is-fish .desk-char-wrap {
+  transform: translate3d(-14px, -8px, 0) rotate(-3deg);
+  animation: deskFishSway 3.1s ease-in-out infinite;
+}
+
+.desk-scene.is-fish .desk-chair-wrap {
+  transform: translate3d(-14px, -4px, 0) rotate(-3deg);
+}
+
+.desk-scene.is-fish .desk-hw-wrap {
+  transform: translate3d(0, 12px, 0);
+  opacity: 0.72;
+  transition: transform 0.45s ease, opacity 0.35s ease;
+}
+
+.desk-scene.is-phone .desk-char-wrap {
+  animation: deskPhonePeek 2.8s ease-in-out infinite;
+}
+
+.desk-scene.is-startled .desk-char-wrap {
+  animation: deskStartledHop 0.45s cubic-bezier(0.22, 1.4, 0.48, 1);
+}
+
+/* Entrance 「粗现」: peeks from behind keyboard then pops into seat! */
+.desk-scene.is-peek .desk-char-wrap {
+  transform: translate3d(0, 74px, 0) scale(0.92);
+  opacity: 0.25;
+  transition: transform 0.65s cubic-bezier(0.26, 1.48, 0.46, 1), opacity 0.25s ease;
+}
+
+.desk-scene.is-peek.peek-pop .desk-char-wrap {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+}
+
+/* Exit 「蹬桌下班!!」: kicks desk & rockets right off-screen! */
+.desk-scene.is-offwork .desk-char-wrap,
+.desk-scene.is-offwork .desk-chair-wrap {
+  transition: transform 0.85s cubic-bezier(0.32, 0, 0.22, 1), opacity 0.55s ease 0.35s;
+}
+
+.desk-scene.is-offwork.kick-go .desk-char-wrap {
+  transform: translate3d(175px, -10px, 0) rotate(14deg);
+  opacity: 0;
+}
+
+.desk-scene.is-offwork.kick-go .desk-chair-wrap {
+  transform: translate3d(185px, -4px, 0) rotate(16deg);
+  opacity: 0;
+}
+
+.desk-scene.is-offwork.kick-go .desk-hw-wrap {
+  animation: deskKbRecoil 0.36s ease-out;
+}
+
+/* Shift Handoff Choreography (吉伊 ↔ 小八 High-Five!) */
+.desk-scene.is-handoff .desk-hw-wrap {
+  transition: transform 0.48s ease, opacity 0.42s ease;
+}
+
+.desk-scene.is-handoff.ho-prep .desk-hw-wrap {
+  transform: translate3d(0, 34px, 0) scale(0.94);
+  opacity: 0.28;
+}
+
+.desk-scene.is-handoff.ho-prep .desk-chair-wrap {
+  transform: translate3d(44px, 4px, 0) rotate(5deg);
+}
+
+.desk-scene.is-handoff.ho-prep .desk-char-wrap {
+  transform: translate3d(24px, 12px, 0) scaleX(-1);
+}
+
+.desk-scene.is-handoff .desk-partner-wrap.phase-enter {
+  transform: translate3d(-34px, 6px, 0);
+  opacity: 1;
+}
+
+.desk-scene.is-handoff.ho-clap .desk-char-wrap {
+  transform: translate3d(14px, 5px, 0) scaleX(-1) rotate(-7deg);
+}
+
+.desk-scene.is-handoff .desk-partner-wrap.phase-clap {
+  transform: translate3d(-22px, -2px, 0) rotate(7deg);
+}
+
+.desk-scene.is-handoff.ho-swap .desk-char-wrap {
+  transform: translate3d(-175px, 12px, 0) scaleX(-1);
+  opacity: 0;
+  transition: transform 0.85s ease-in, opacity 0.45s ease 0.2s;
+}
+
+.desk-scene.is-handoff.ho-swap .desk-chair-wrap {
+  transform: translate3d(0, 0, 0) rotate(0deg);
+}
+
+.desk-scene.is-handoff .desk-partner-wrap.phase-sit {
+  transform: translate3d(0, -6px, 0) rotate(0deg);
+}
+
+.desk-scene.is-handoff.ho-settle .desk-hw-wrap {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+}
+
+@keyframes deskIdleBreath {
+  0%, 100% { transform: scale(0.994, 1.006); }
+  50% { transform: scale(1.006, 0.994); }
+}
+
+@keyframes deskTypeBob {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  50% { transform: translate3d(0, 1.6px, 0) scale(1.012, 0.988); }
+}
+
+@keyframes deskSweatBob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.2deg) scale(1.01, 0.99); }
+  50% { transform: translate3d(0, 2.4px, 0) rotate(1.2deg) scale(1.024, 0.976); }
+}
+
+@keyframes deskSleepBreath {
+  0%, 100% { transform: translate3d(0, 14px, 0) scale(1.01, 0.97); }
+  50% { transform: translate3d(0, 16px, 0) scale(1.04, 0.94); }
+}
+
+@keyframes deskPetSquish {
+  0%, 100% { transform: translate3d(0, 2px, 0) scale(1.04, 0.94) rotate(-1.5deg); }
+  50% { transform: translate3d(0, 4px, 0) scale(1.06, 0.92) rotate(1.5deg); }
+}
+
+@keyframes deskTeaSip {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1deg); }
+  50% { transform: translate3d(0, -2.5px, 0) rotate(1.5deg); }
+}
+
+@keyframes deskFishSway {
+  0%, 100% { transform: translate3d(-14px, -8px, 0) rotate(-3.5deg); }
+  50% { transform: translate3d(-12px, -11px, 0) rotate(-1deg); }
+}
+
+@keyframes deskPhonePeek {
+  0%, 100% { transform: translate3d(-2px, 2px, 0) rotate(-1.5deg); }
+  50% { transform: translate3d(2px, 0, 0) rotate(1.5deg); }
+}
+
+@keyframes deskStartledHop {
+  0% { transform: translate3d(0, 6px, 0) scale(1.06, 0.92); }
+  45% { transform: translate3d(0, -14px, 0) scale(0.95, 1.07); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+
+@keyframes deskKbRecoil {
+  0% { transform: translate3d(0, 0, 0); }
+  30% { transform: translate3d(-6px, 2px, 0) rotate(-1.2deg); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+/* Foreground 3D Mechanical Keyboard & Right-Hand Mouse (Full 280px balanced desk!) */
+.desk-hw-wrap {
+  position: absolute;
+  left: 0;
+  bottom: 40px;
+  width: 280px;
+  height: 66px;
+  z-index: 7;
+  transition: transform 0.45s ease, opacity 0.35s ease;
+}
+
+.desk-hw-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mouse-body {
+  fill: var(--mouse-fill);
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  transition: fill 0.4s ease;
+}
+
+.mouse-btn {
+  fill: transparent;
+  transition: fill 0.12s ease;
+}
+
+.mouse-btn.is-clicked {
+  fill: var(--kb-glow);
+}
+
+.mouse-wheel {
+  fill: #ffffff;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+.desk-mouse-g {
+  transform-origin: 234px 41px;
+}
+
+.desk-mouse-g.is-wiggle {
+  animation: mouseWiggle 0.18s ease-out;
+}
+
+@keyframes mouseWiggle {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  45% { transform: translate3d(1.5px, -1.5px, 0) rotate(-4deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+
+.kb-base-shadow {
+  fill: var(--kb-base);
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  transition: fill 0.4s ease;
+}
+
+.kb-deck {
+  fill: var(--kb-deck);
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  transition: fill 0.4s ease;
+}
+
+.kb-well {
+  fill: var(--kb-well);
+  transition: fill 0.4s ease;
+}
+
+.kb-cap-side {
+  fill: var(--kb-cap-side);
+  transition: fill 0.35s ease;
+}
+
+.kb-cap-top {
+  fill: var(--kb-cap);
+  stroke: rgba(62, 44, 38, 0.55);
+  stroke-width: 1;
+  transition: fill 0.1s ease, transform 0.08s ease;
+}
+
+.kb-key.is-accent .kb-cap-side {
+  fill: var(--kb-accent-side);
+}
+
+.kb-key.is-accent .kb-cap-top {
+  fill: var(--kb-accent);
+}
+
+.kb-cap-txt {
+  fill: #6a4d47;
+  font-size: 6px;
+  font-weight: 800;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  pointer-events: none;
+}
+
+.kb-key.is-lit .kb-cap-top {
+  fill: var(--kb-glow);
+  transform: translateY(1.4px);
+}
+
+.kb-key.is-lit .kb-cap-txt {
+  fill: #ffffff;
+}
+
+/* Dynamic Bongo-Style Typing Paws atop Keyboard */
+.desk-paws {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  transition: opacity 0.16s ease;
+}
+
+.desk-paws.is-hidden {
+  opacity: 0;
+}
+
+.desk-paw {
+  position: absolute;
+  width: 21px;
+  height: 16px;
+  border-radius: 48% 48% 54% 54%;
+  background: #ffffff;
+  border: 2.3px solid var(--ink);
+  box-shadow: 0 2px 4px rgba(62, 44, 38, 0.14);
+  transition: transform 0.085s cubic-bezier(0.25, 1.6, 0.5, 1);
+}
+
+/* Aligned directly beneath character's left & right shoulders (X = 121 ± 25px!) */
+.desk-paw.paw-left {
+  left: 85px;
+  top: -1px;
+  transform: translate3d(0, 0, 0) rotate(-10deg);
+}
+
+.desk-paw.paw-right {
+  left: 136px;
+  top: -1px;
+  transform: translate3d(0, 0, 0) rotate(10deg);
+}
+
+.desk-paw.paw-left.is-tap {
+  transform: translate3d(-3px, 10px, 0) scale(1.08, 0.86) rotate(-4deg);
+}
+
+.desk-paw.paw-right.is-tap {
+  transform: translate3d(3px, 10px, 0) scale(1.08, 0.86) rotate(4deg);
+}
+
+/* 3D Glowing Floating Keycap Projection Chips (0 Canvas calls!) */
+.desk-proj-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.key-proj {
+  position: absolute;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4.5px;
+  background: linear-gradient(180deg, #ffffff 0%, var(--kb-accent) 100%);
+  border: 1.6px solid var(--ink);
+  box-shadow: 0 3px 8px var(--kb-glow-soft), 0 1.5px 0 var(--ink);
+  color: var(--ink);
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 13px;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, 0) scale(0.6);
+  pointer-events: none;
+}
+
+.key-proj.is-pop-a {
+  animation: keyProjPopA 0.52s cubic-bezier(0.2, 0.9, 0.32, 1) forwards;
+}
+
+.key-proj.is-pop-b {
+  animation: keyProjPopB 0.52s cubic-bezier(0.2, 0.9, 0.32, 1) forwards;
+}
+
+@keyframes keyProjPopA {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.65) rotate(-6deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--proj-dx, 0px) * 0.4), -14px) scale(1.08) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--proj-dx, 0px)), -34px) scale(0.82) rotate(0deg);
+  }
+}
+
+@keyframes keyProjPopB {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.65) rotate(-6deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--proj-dx, 0px) * 0.4), -14px) scale(1.08) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--proj-dx, 0px)), -34px) scale(0.82) rotate(0deg);
+  }
+}
+
+/* Healing Petting Hand (centered right above character head X=121) */
+.desk-pet-hand {
+  position: absolute;
+  left: 94px;
+  top: 20px;
+  width: 54px;
+  height: 46px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.desk-pet-hand.hidden {
+  display: none;
+}
+
+.pet-hand-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.desk-pet-hand.is-stroking {
+  animation: deskHandStroke 0.72s ease-in-out infinite;
+}
+
+@keyframes deskHandStroke {
+  0%, 100% { transform: translate3d(-8px, 2px, 0) rotate(-10deg); }
+  50% { transform: translate3d(8px, 6px, 0) rotate(8deg); }
+}
+
+/* Sleeping zZz in Desk Mode (pure CSS) */
+.desk-zzz {
+  position: absolute;
+  left: 174px;
+  top: 38px;
+  display: none;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.desk-zzz.is-active {
+  display: block;
+}
+
+.desk-zzz span {
+  position: absolute;
+  color: #6b82b2;
+  font-weight: 900;
+  opacity: 0;
+  animation: deskZzzFloat 3.6s ease-out infinite;
+}
+
+.desk-zzz .dz1 { font-size: 11px; left: 0; top: 14px; animation-delay: 0s; }
+.desk-zzz .dz2 { font-size: 13px; left: 9px; top: 6px; animation-delay: 1.1s; }
+.desk-zzz .dz3 { font-size: 16px; left: 19px; top: -4px; animation-delay: 2.2s; }
+
+@keyframes deskZzzFloat {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.7); }
+  25% { opacity: 0.9; }
+  85% { opacity: 0; transform: translate3d(10px, -18px, 0) scale(1.08); }
+  100% { opacity: 0; }
+}
+
+/* Tea Steam Wisps */
+.desk-steam {
+  position: absolute;
+  left: 112px;
+  top: 86px;
+  display: none;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.desk-steam.is-active {
+  display: block;
+}
+
+.ds-wisp {
+  position: absolute;
+  width: 4.5px;
+  height: 12px;
+  border-radius: 99px;
+  background: rgba(255, 244, 236, 0.94);
+  border: 1px solid rgba(122, 86, 76, 0.32);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.9);
+  opacity: 0;
+  animation: deskSteamRise 1.8s ease-in-out infinite;
+}
+
+.ds-wisp.w1 { left: 0; animation-delay: 0s; }
+.ds-wisp.w2 { left: 12px; animation-delay: 0.9s; }
+
+@keyframes deskSteamRise {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0) scaleY(0.7); }
+  40% { opacity: 0.8; transform: translate3d(2px, -6px, 0) scaleY(1); }
+  100% { opacity: 0; transform: translate3d(-2px, -18px, 0) scaleY(0.8); }
+}
+
+/* Hand-Drawn Manga Callout Words (粗现 / 摸鱼中… / 下班!! / 拍!! / 滋~ / ！) */
+.desk-callout {
+  position: absolute;
+  left: 22px;
+  top: 46px;
+  z-index: 11;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-shadow:
+    -1.5px -1.5px 0 #fffdf9,
+     1.5px -1.5px 0 #fffdf9,
+    -1.5px  1.5px 0 #fffdf9,
+     1.5px  1.5px 0 #fffdf9,
+     0 2px 6px rgba(62, 44, 38, 0.18);
+  pointer-events: none;
+  animation: calloutPop 0.24s cubic-bezier(0.34, 1.6, 0.64, 1);
+}
+
+.desk-callout.hidden {
+  display: none;
+}
+
+.desk-callout.is-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  left: 14px;
+  top: 40px;
+  font-size: 14px;
+  line-height: 1.25;
+  letter-spacing: 0.16em;
+}
+
+.desk-callout.is-offwork {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  left: 44px;
+  top: 40px;
+  font-size: 21px;
+  color: #d94154;
+  line-height: 1.25;
+  letter-spacing: 0.16em;
+}
+
+.desk-callout.is-clap {
+  left: 50%;
+  top: 34px;
+  transform: translateX(-50%);
+  font-size: 20px;
+  color: #e88a2a;
+}
+
+.desk-callout.is-alert {
+  left: 184px;
+  top: 34px;
+  font-size: 22px;
+  color: #d94154;
+}
+
+.desk-callout.is-sip {
+  left: 16px;
+  top: 56px;
+  font-size: 14px;
+  color: #7c584e;
+}
+
+.desk-callout.is-sneak {
+  left: 18px;
+  top: 54px;
+  font-size: 16px;
+}
+
+@keyframes calloutPop {
+  0% { opacity: 0; transform: scale(0.6) translateY(6px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* macOS Input Monitoring Permission Guide inside Prefs Popover */
+.pref-perm-help {
+  margin-top: 5px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: rgba(255, 241, 244, 0.9);
+  border: 1px dashed rgba(217, 65, 84, 0.35);
+}
+
+.pref-perm-help.hidden {
+  display: none;
+}
+
+.pref-perm-tip {
+  color: #7c5e58;
+  font-size: 8.4px;
+  line-height: 1.32;
+  margin-bottom: 4px;
+}
+
+.pref-perm-restart {
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1.3px solid var(--ink);
+  background: linear-gradient(180deg, #fffdf9 0%, #ffe6ee 100%);
+  color: var(--ink);
+  font-size: 8.8px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.pref-perm-restart:hover,
+.pref-perm-restart.is-hovered {
+  filter: brightness(1.03);
+  transform: scale(1.02);
 }

@@ -1,3 +1,5 @@
+mod input_monitor;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -10,7 +12,10 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 #[cfg(not(target_os = "macos"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 #[derive(Clone, Copy)]
@@ -24,6 +29,12 @@ const SIZE_PRESETS: [SizePreset; 3] = [
     SizePreset { key: "small", width: 170, height: 186 },
     SizePreset { key: "medium", width: 220, height: 240 },
     SizePreset { key: "large", width: 280, height: 306 },
+];
+
+const DESK_SIZE_PRESETS: [SizePreset; 3] = [
+    SizePreset { key: "small", width: 224, height: 192 },
+    SizePreset { key: "medium", width: 280, height: 240 },
+    SizePreset { key: "large", width: 344, height: 296 },
 ];
 
 const PANEL_LOGICAL_W: u32 = 232;
@@ -42,6 +53,9 @@ struct PetConfig {
     power_save: bool,
     water_reminder: bool,
     offwork_time: Option<String>, // e.g. Some("18:00")
+    desk_mode: bool,
+    desk_char: String, // "chiikawa" | "hachiware"
+    lang: String,      // "zh-CN" | "zh-TW"
 }
 
 impl Default for PetConfig {
@@ -57,6 +71,9 @@ impl Default for PetConfig {
             power_save: false,
             water_reminder: false, // Off by default (unobtrusive!)
             offwork_time: None,
+            desk_mode: false,
+            desk_char: "chiikawa".to_string(),
+            lang: "zh-CN".to_string(),
         }
     }
 }
@@ -84,6 +101,9 @@ struct StatePatch {
     water_reminder: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     offwork_time: Option<Option<String>>,
+    desk_mode: Option<bool>,
+    desk_char: Option<String>,
+    lang: Option<String>,
 }
 
 struct SharedMotion {
@@ -93,15 +113,28 @@ struct SharedMotion {
     walk_active: AtomicBool,
     walk_dir: AtomicI32, // -1 left, +1 right
     power_save: AtomicBool,
+    desk_active: Arc<AtomicBool>,
     is_lifted: AtomicBool,
     lift_moved: AtomicBool,
     last_move_ms: AtomicU64,
     lift_start_ms: AtomicU64,
 }
 
+struct PendingPanelShow {
+    card: String,
+    side: String,
+    data: serde_json::Value,
+    px: i32,
+    py: i32,
+    always_on_top: bool,
+}
+
 struct AppState {
     config: Mutex<PetConfig>,
     motion: Arc<SharedMotion>,
+    panel_pending: Mutex<Option<PendingPanelShow>>,
+    panel_destroy_gen: Arc<AtomicU64>,
+    desk_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     roam_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     sound_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     power_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -122,12 +155,13 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn find_preset(key: &str) -> SizePreset {
-    SIZE_PRESETS
+fn find_effective_preset(key: &str, desk_mode: bool) -> SizePreset {
+    let table = if desk_mode { &DESK_SIZE_PRESETS } else { &SIZE_PRESETS };
+    table
         .iter()
         .copied()
         .find(|p| p.key == key)
-        .unwrap_or(SIZE_PRESETS[1])
+        .unwrap_or(table[1])
 }
 
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
@@ -160,15 +194,14 @@ fn save_config(app: &AppHandle, cfg: &PetConfig) {
 }
 
 fn emit_cmd(app: &AppHandle, cmd: &str, payload: serde_json::Value) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.emit(
-            "pet-command",
-            CommandPayload {
-                cmd: cmd.to_string(),
-                payload,
-            },
-        );
-    }
+    let _ = app.emit_to(
+        "main",
+        "pet-command",
+        CommandPayload {
+            cmd: cmd.to_string(),
+            payload,
+        },
+    );
 }
 
 /// Computes exact Y coordinate sitting cleanly atop the OS Dock / Taskbar using real `work_area()`.
@@ -208,16 +241,31 @@ fn is_on_any_monitor(app: &AppHandle, x: i32, y: i32, w: i32, h: i32) -> bool {
 }
 
 fn hide_card_panel_window(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if let Ok(mut pending) = state.panel_pending.lock() {
+        *pending = None;
+    }
     if let Some(panel) = app.get_webview_window("panel") {
         let _ = panel.hide();
+        // Auto-destroy hidden panel WebView after 15s idle so long desktop sessions run with only 1 WebView!
+        let gen = state.panel_destroy_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        let gen_ref = state.panel_destroy_gen.clone();
+        let app_clone = app.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(15));
+            if gen_ref.load(Ordering::Relaxed) == gen {
+                if let Some(p) = app_clone.get_webview_window("panel") {
+                    let _ = p.destroy();
+                }
+            }
+        });
     }
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.emit("panel-closed", serde_json::json!(null));
-    }
+    let _ = app.emit_to("main", "panel-closed", serde_json::json!(null));
 }
 
-fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
+fn apply_window_dimensions(app: &AppHandle, size_key: &str, desk_mode: bool, emit_size: bool) {
     hide_card_panel_window(app);
+    let preset = find_effective_preset(size_key, desk_mode);
     if let Some(win) = app.get_webview_window("main") {
         let old_pos = win.outer_position().ok();
         let old_size = win.outer_size().ok();
@@ -240,14 +288,28 @@ fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
             let state = app.state::<AppState>();
             if let Ok(mut cfg) = state.config.lock() {
                 cfg.size_key = preset.key.to_string();
+                cfg.desk_mode = desk_mode;
                 cfg.x = Some(fx);
                 cfg.y = Some(fy);
                 save_config(app, &cfg);
             };
             sync_size_checkmarks(&state, preset.key);
-            emit_cmd(app, "size-changed", serde_json::json!(preset.key));
+            if emit_size {
+                emit_cmd(app, "size-changed", serde_json::json!(preset.key));
+            }
         }
     }
+}
+
+fn apply_size_preset(app: &AppHandle, preset: SizePreset) {
+    let desk_mode = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .ok()
+        .map(|c| c.desk_mode)
+        .unwrap_or(false);
+    apply_window_dimensions(app, preset.key, desk_mode, true);
 }
 
 fn sync_size_checkmarks(state: &AppState, active_key: &str) {
@@ -302,6 +364,7 @@ fn maybe_magnetic_snap_bottom(app: &AppHandle) -> bool {
 }
 
 struct MenuChecks {
+    desk: CheckMenuItem<tauri::Wry>,
     roam: CheckMenuItem<tauri::Wry>,
     sound: CheckMenuItem<tauri::Wry>,
     power: CheckMenuItem<tauri::Wry>,
@@ -315,62 +378,151 @@ struct MenuChecks {
     autostart: CheckMenuItem<tauri::Wry>,
 }
 
+fn tr(lang: &str, text: &str) -> String {
+    if lang != "zh-TW" {
+        return text.to_string();
+    }
+    let s = text
+        .replace("郎拉面", "郎拉麵")
+        .replace("姜饼人", "薑餅人")
+        .replace("倒计时", "倒數計時")
+        .replace("设置", "設定")
+        .replace("复习", "複習")
+        .replace("界面语言", "介面語言")
+        .replace("简体中文", "簡體中文");
+    s.chars()
+        .map(|c| match c {
+            '专' => '專', '与' => '與', '为' => '為', '举' => '舉', '乌' => '烏',
+            '习' => '習', '从' => '從', '伙' => '夥', '会' => '會', '优' => '優',
+            '关' => '關', '决' => '決', '动' => '動', '单' => '單', '压' => '壓',
+            '双' => '雙', '发' => '發', '号' => '號', '启' => '啟', '团' => '團',
+            '声' => '聲', '复' => '複', '头' => '頭', '宠' => '寵', '导' => '導',
+            '帮' => '幫', '开' => '開', '当' => '當', '态' => '態', '悬' => '懸',
+            '护' => '護', '换' => '換', '敲' => '敲', '时' => '時', '机' => '機',
+            '检' => '檢', '欢' => '歡', '欧' => '歐', '气' => '氣', '热' => '熱',
+            '画' => '畫', '盘' => '盤', '签' => '簽', '级' => '級', '经' => '經',
+            '给' => '給', '览' => '覽', '触' => '觸', '计' => '計', '讨' => '討',
+            '设' => '設', '误' => '誤', '贴' => '貼', '轻' => '輕', '过' => '過',
+            '远' => '遠', '选' => '選', '钟' => '鐘', '锁' => '鎖', '键' => '鍵',
+            '门' => '門', '闭' => '閉', '防' => '防', '静' => '靜', '顶' => '頂',
+            '风' => '風', '饼' => '餅', '鱼' => '魚', '电' => '電', '则' => '則',
+            '后' => '後', '里' => '裡', '姜' => '薑', '松' => '鬆',
+            _ => c,
+        })
+        .collect()
+}
+
+fn rebuild_tray_menu(app: &AppHandle) {
+    let cfg = {
+        let st = app.state::<AppState>();
+        st.config.lock().map(|c| c.clone()).unwrap_or_default()
+    };
+    if let Ok((menu, checks)) = build_pet_menu(app, &cfg, true) {
+        {
+            let st = app.state::<AppState>();
+            if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
+            if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
+            if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
+            if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
+            if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
+            if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
+            if let Ok(mut g) = st.size_small_item.lock() { *g = Some(checks.size_small); };
+            if let Ok(mut g) = st.size_medium_item.lock() { *g = Some(checks.size_medium); };
+            if let Ok(mut g) = st.size_large_item.lock() { *g = Some(checks.size_large); };
+            if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
+            if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
+            if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };
+        }
+        if let Some(tray) = app.tray_by_id("chiikawa-tray") {
+            let _ = tray.set_menu(Some(menu));
+            let _ = tray.set_tooltip(Some(tr(&cfg.lang, "原皮吉伊桌宠")));
+        }
+    }
+}
+
 /// Shared native menu builder for System Tray & Right-Click Context Menu.
 fn build_pet_menu(
     app: &AppHandle,
     cfg: &PetConfig,
     for_tray: bool,
 ) -> tauri::Result<(Menu<tauri::Wry>, MenuChecks)> {
+    let lang = cfg.lang.as_str();
+    let l = |s: &str| tr(lang, s);
     let version_str = env!("CARGO_PKG_VERSION");
     let title_item = MenuItem::with_id(
         app,
         "title",
-        format!("✨ 吉伊桌宠 · v{}", version_str),
+        l(&format!("✨ 吉伊桌宠 · v{}", version_str)),
         false,
         None::<&str>,
     )?;
     let sep1 = PredefinedMenuItem::separator(app)?;
 
+    // Desk Mode & Shift Handoff (New in v1.2.0!)
+    let desk_item = CheckMenuItem::with_id(
+        app,
+        "desk_mode",
+        l("⌨️ 工位打工模式（敲键盘 + 摸鱼）"),
+        true,
+        cfg.desk_mode,
+        None::<&str>,
+    )?;
+    let handoff_item = MenuItem::with_id(
+        app,
+        "desk_handoff",
+        l("🤝 交接换班（吉伊 ↔ 小八）"),
+        true,
+        None::<&str>,
+    )?;
+    let offwork_demo_item = MenuItem::with_id(
+        app,
+        "desk_offwork_demo",
+        l("🚪 蹬桌下班动画"),
+        true,
+        None::<&str>,
+    )?;
+    let sep_desk = PredefinedMenuItem::separator(app)?;
+
     // Poses submenu
-    let act_happy = MenuItem::with_id(app, "pose_happy", "😊 开心欢呼", true, None::<&str>)?;
-    let act_pochette = MenuItem::with_id(app, "pose_pochette", "🎀 背粉色小熊包", true, None::<&str>)?;
-    let act_brave = MenuItem::with_id(app, "brave", "⚔️ 举起粉色讨伐棒", true, None::<&str>)?;
-    let act_study = MenuItem::with_id(app, "pose_study", "📝 复习除草检定5级", true, None::<&str>)?;
-    let act_sleep = MenuItem::with_id(app, "pose_sleep", "💤 吹泡泡打瞌睡", true, None::<&str>)?;
-    let act_cry = MenuItem::with_id(app, "pose_cry", "🥺 委屈大哭", true, None::<&str>)?;
+    let act_happy = MenuItem::with_id(app, "pose_happy", l("😊 开心欢呼"), true, None::<&str>)?;
+    let act_pochette = MenuItem::with_id(app, "pose_pochette", l("🎀 背粉色小熊包"), true, None::<&str>)?;
+    let act_brave = MenuItem::with_id(app, "brave", l("⚔️ 举起粉色讨伐棒"), true, None::<&str>)?;
+    let act_study = MenuItem::with_id(app, "pose_study", l("📝 复习除草检定5级"), true, None::<&str>)?;
+    let act_sleep = MenuItem::with_id(app, "pose_sleep", l("💤 吹泡泡打瞌睡"), true, None::<&str>)?;
+    let act_cry = MenuItem::with_id(app, "pose_cry", l("🥺 委屈大哭"), true, None::<&str>)?;
     let pose_sub = Submenu::with_items(
         app,
-        "✨ 快捷互动姿态",
+        l("✨ 快捷互动姿态"),
         true,
         &[&act_happy, &act_pochette, &act_brave, &act_study, &act_sleep, &act_cry],
     )?;
 
     // Treats submenu
-    let feed_cake = MenuItem::with_id(app, "feed_cake", "🍰 草莓奶油蛋糕", true, None::<&str>)?;
-    let feed_ginger = MenuItem::with_id(app, "feed_gingerbread", "🍪 香脆姜饼人", true, None::<&str>)?;
-    let feed_milk = MenuItem::with_id(app, "feed_milk", "🥛 暖暖热牛奶", true, None::<&str>)?;
-    let feed_ramen = MenuItem::with_id(app, "feed_ramen", "🍜 郎拉面", true, None::<&str>)?;
+    let feed_cake = MenuItem::with_id(app, "feed_cake", l("🍰 草莓奶油蛋糕"), true, None::<&str>)?;
+    let feed_ginger = MenuItem::with_id(app, "feed_gingerbread", l("🍪 香脆姜饼人"), true, None::<&str>)?;
+    let feed_milk = MenuItem::with_id(app, "feed_milk", l("🥛 暖暖热牛奶"), true, None::<&str>)?;
+    let feed_ramen = MenuItem::with_id(app, "feed_ramen", l("🍜 郎拉面"), true, None::<&str>)?;
     let feed_sub = Submenu::with_items(
         app,
-        "🍰 投喂零食",
+        l("🍰 投喂零食"),
         true,
         &[&feed_cake, &feed_ginger, &feed_milk, &feed_ramen],
     )?;
 
     // Play & Companion items
-    let weed_item = MenuItem::with_id(app, "weed_game", "🌿 一起拔草解压", true, None::<&str>)?;
-    let cameo_item = MenuItem::with_id(app, "cameo", "📣 喊小伙伴串门（小八/乌萨奇）", true, None::<&str>)?;
-    let decide_item = MenuItem::with_id(app, "decide", "🎲 吉伊帮我做决定", true, None::<&str>)?;
-    let fortune_item = MenuItem::with_id(app, "fortune", "🎁 今日欧皇抽签", true, None::<&str>)?;
-    let diary_item = MenuItem::with_id(app, "diary", "📓 陪伴小本本 & 今日小事", true, None::<&str>)?;
+    let weed_item = MenuItem::with_id(app, "weed_game", l("🌿 一起拔草解压"), true, None::<&str>)?;
+    let cameo_item = MenuItem::with_id(app, "cameo", l("📣 喊小伙伴串门（小八/乌萨奇）"), true, None::<&str>)?;
+    let decide_item = MenuItem::with_id(app, "decide", l("🎲 吉伊帮我做决定"), true, None::<&str>)?;
+    let fortune_item = MenuItem::with_id(app, "fortune", l("🎁 今日欧皇抽签"), true, None::<&str>)?;
+    let diary_item = MenuItem::with_id(app, "diary", l("📓 陪伴小本本 & 今日小事"), true, None::<&str>)?;
 
     // Upgraded Focus Pomodoro submenu (15 / 25 / 45 min)
-    let focus_15 = MenuItem::with_id(app, "focus_15", "⏱ 轻度专注 · 15 分钟", true, None::<&str>)?;
-    let focus_25 = MenuItem::with_id(app, "focus_25", "⏱ 经典打工 · 25 分钟", true, None::<&str>)?;
-    let focus_45 = MenuItem::with_id(app, "focus_45", "⏱ 深度专注 · 45 分钟", true, None::<&str>)?;
+    let focus_15 = MenuItem::with_id(app, "focus_15", l("⏱ 轻度专注 · 15 分钟"), true, None::<&str>)?;
+    let focus_25 = MenuItem::with_id(app, "focus_25", l("⏱ 经典打工 · 25 分钟"), true, None::<&str>)?;
+    let focus_45 = MenuItem::with_id(app, "focus_45", l("⏱ 深度专注 · 45 分钟"), true, None::<&str>)?;
     let focus_sub = Submenu::with_items(
         app,
-        "📖 一起打工专注钟",
+        l("📖 一起打工专注钟"),
         true,
         &[&focus_15, &focus_25, &focus_45],
     )?;
@@ -379,19 +531,19 @@ fn build_pet_menu(
     let water_item = CheckMenuItem::with_id(
         app,
         "water_reminder",
-        "💧 喝水护眼提醒（每45分钟）",
+        l("💧 喝水护眼提醒（每45分钟）"),
         true,
         cfg.water_reminder,
         None::<&str>,
     )?;
     let offwork_label = match &cfg.offwork_time {
-        Some(t) => format!("🌇 下班倒计时（已设 {}）", t),
-        None => "🌇 设置下班倒计时…".to_string(),
+        Some(t) => l(&format!("🌇 下班倒计时（已设 {}）", t)),
+        None => l("🌇 设置下班倒计时…"),
     };
     let offwork_item = MenuItem::with_id(app, "offwork_setup", offwork_label, true, None::<&str>)?;
     let remind_sub = Submenu::with_items(
         app,
-        "⏰ 贴心日常提醒",
+        l("⏰ 贴心日常提醒"),
         true,
         &[&water_item, &offwork_item],
     )?;
@@ -401,7 +553,7 @@ fn build_pet_menu(
     let roam_item = CheckMenuItem::with_id(
         app,
         "roam",
-        "🐾 自由漫步（取消则安静蹲角）",
+        l("🐾 自由漫步（取消则安静蹲角）"),
         true,
         cfg.roam_enabled,
         None::<&str>,
@@ -409,7 +561,7 @@ fn build_pet_menu(
     let sound_item = CheckMenuItem::with_id(
         app,
         "sound",
-        "🔊 开启互动声音",
+        l("🔊 开启互动声音"),
         true,
         cfg.sound_enabled,
         None::<&str>,
@@ -417,7 +569,7 @@ fn build_pet_menu(
     let power_item = CheckMenuItem::with_id(
         app,
         "power_save",
-        "🌙 省电休眠模式（超低 CPU）",
+        l("🌙 省电休眠模式（超低 CPU）"),
         true,
         cfg.power_save,
         None::<&str>,
@@ -426,7 +578,7 @@ fn build_pet_menu(
     let size_s = CheckMenuItem::with_id(
         app,
         "size_small",
-        "迷你 (170px)",
+        l("迷你 (170px)"),
         true,
         cfg.size_key == "small",
         None::<&str>,
@@ -434,7 +586,7 @@ fn build_pet_menu(
     let size_m = CheckMenuItem::with_id(
         app,
         "size_medium",
-        "经典 (220px)",
+        l("经典 (220px)"),
         true,
         cfg.size_key != "small" && cfg.size_key != "large",
         None::<&str>,
@@ -442,17 +594,24 @@ fn build_pet_menu(
     let size_l = CheckMenuItem::with_id(
         app,
         "size_large",
-        "大号 (280px)",
+        l("大号 (280px)"),
         true,
         cfg.size_key == "large",
         None::<&str>,
     )?;
-    let size_sub = Submenu::with_items(app, "📐 宠物大小", true, &[&size_s, &size_m, &size_l])?;
+    let size_sub = Submenu::with_items(app, l("📐 宠物大小"), true, &[&size_s, &size_m, &size_l])?;
+
+    let lang_label = if lang == "zh-TW" {
+        "🌐 介面語言：繁體中文（切換簡體）"
+    } else {
+        "🌐 界面语言：简体中文（切换繁體）"
+    };
+    let lang_item = MenuItem::with_id(app, "toggle_lang", lang_label, true, None::<&str>)?;
 
     let pin_item = CheckMenuItem::with_id(
         app,
         "pin",
-        "📌 桌面置顶悬浮",
+        l("📌 桌面置顶悬浮"),
         true,
         cfg.always_on_top,
         None::<&str>,
@@ -460,7 +619,7 @@ fn build_pet_menu(
     let lock_item = CheckMenuItem::with_id(
         app,
         "lock",
-        "🔒 穿透锁定（防误触）",
+        l("🔒 穿透锁定（防误触）"),
         true,
         cfg.click_through_locked,
         None::<&str>,
@@ -470,7 +629,7 @@ fn build_pet_menu(
     let autostart_item = CheckMenuItem::with_id(
         app,
         "autostart",
-        "🚀 开机自动启动",
+        l("🚀 开机自动启动"),
         true,
         autostart_enabled,
         None::<&str>,
@@ -478,15 +637,15 @@ fn build_pet_menu(
     let whats_new_item = MenuItem::with_id(
         app,
         "whats_new",
-        format!("✨ 新版功能导览 (v{})", version_str),
+        l(&format!("✨ 新版功能导览 (v{})", version_str)),
         true,
         None::<&str>,
     )?;
-    let guide_item = MenuItem::with_id(app, "guide", "❓ 玩法新手引导", true, None::<&str>)?;
-    let reset_pos = MenuItem::with_id(app, "reset_pos", "↺ 回到桌面右下角", true, None::<&str>)?;
+    let guide_item = MenuItem::with_id(app, "guide", l("❓ 玩法新手引导"), true, None::<&str>)?;
+    let reset_pos = MenuItem::with_id(app, "reset_pos", l("↺ 回到桌面右下角"), true, None::<&str>)?;
 
     let sep3 = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "quit", "退出吉伊桌宠", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", l("退出吉伊桌宠"), true, None::<&str>)?;
 
     let menu = if for_tray {
         Menu::with_items(
@@ -494,6 +653,10 @@ fn build_pet_menu(
             &[
                 &title_item,
                 &sep1,
+                &desk_item,
+                &handoff_item,
+                &offwork_demo_item,
+                &sep_desk,
                 &pose_sub,
                 &feed_sub,
                 &weed_item,
@@ -508,6 +671,7 @@ fn build_pet_menu(
                 &sound_item,
                 &power_item,
                 &size_sub,
+                &lang_item,
                 &pin_item,
                 &lock_item,
                 &autostart_item,
@@ -522,6 +686,10 @@ fn build_pet_menu(
         Menu::with_items(
             app,
             &[
+                &desk_item,
+                &handoff_item,
+                &offwork_demo_item,
+                &sep_desk,
                 &pose_sub,
                 &feed_sub,
                 &weed_item,
@@ -536,6 +704,7 @@ fn build_pet_menu(
                 &sound_item,
                 &power_item,
                 &size_sub,
+                &lang_item,
                 &pin_item,
                 &lock_item,
                 &whats_new_item,
@@ -550,6 +719,7 @@ fn build_pet_menu(
     Ok((
         menu,
         MenuChecks {
+            desk: desk_item,
             roam: roam_item,
             sound: sound_item,
             power: power_item,
@@ -568,6 +738,26 @@ fn build_pet_menu(
 fn handle_menu_action(app: &AppHandle, id: &str) {
     let st = app.state::<AppState>();
     match id {
+        "desk_mode" => {
+            let (next, size_key) = if let Ok(c) = st.config.lock() {
+                (!c.desk_mode, c.size_key.clone())
+            } else {
+                (true, "medium".to_string())
+            };
+            st.motion.desk_active.store(next, Ordering::Relaxed);
+            if next {
+                st.motion.walk_active.store(false, Ordering::Relaxed);
+            }
+            apply_window_dimensions(app, &size_key, next, false);
+            if let Ok(g) = st.desk_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(next);
+                }
+            };
+            emit_cmd(app, "desk-mode", serde_json::json!(next));
+        }
+        "desk_handoff" => emit_cmd(app, "desk-handoff", serde_json::json!(null)),
+        "desk_offwork_demo" => emit_cmd(app, "desk-offwork-demo", serde_json::json!(null)),
         "pose_happy" => emit_cmd(app, "pose", serde_json::json!("happy")),
         "pose_pochette" => emit_cmd(app, "pose", serde_json::json!("pochette")),
         "pose_study" => emit_cmd(app, "pose", serde_json::json!("study")),
@@ -659,6 +849,21 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "size_small" => apply_size_preset(app, SIZE_PRESETS[0]),
         "size_medium" => apply_size_preset(app, SIZE_PRESETS[1]),
         "size_large" => apply_size_preset(app, SIZE_PRESETS[2]),
+        "toggle_lang" => {
+            let next = if let Ok(mut c) = st.config.lock() {
+                c.lang = if c.lang == "zh-TW" {
+                    "zh-CN".to_string()
+                } else {
+                    "zh-TW".to_string()
+                };
+                save_config(app, &c);
+                c.lang.clone()
+            } else {
+                "zh-TW".to_string()
+            };
+            rebuild_tray_menu(app);
+            emit_cmd(app, "lang-changed", serde_json::json!(next));
+        }
         "pin" => {
             let next = if let Ok(mut c) = st.config.lock() {
                 c.always_on_top = !c.always_on_top;
@@ -714,12 +919,13 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         }
         "reset_pos" => {
             hide_card_panel_window(app);
-            let preset = st
+            let (size_key, desk_mode) = st
                 .config
                 .lock()
                 .ok()
-                .map(|c| find_preset(&c.size_key))
-                .unwrap_or(SIZE_PRESETS[1]);
+                .map(|c| (c.size_key.clone(), c.desk_mode))
+                .unwrap_or_else(|| ("medium".to_string(), false));
+            let preset = find_effective_preset(&size_key, desk_mode);
             let (rx, ry) = default_bottom_right(app, preset.width as i32, preset.height as i32);
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_position(PhysicalPosition::new(rx, ry));
@@ -730,7 +936,19 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
                 save_config(app, &c);
             };
         }
-        "quit" => app.exit(0),
+        "quit" => {
+            if st.motion.desk_active.load(Ordering::Relaxed) {
+                hide_card_panel_window(app);
+                emit_cmd(app, "desk-quit-anim", serde_json::json!(null));
+                let app_clone = app.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(1450));
+                    app_clone.exit(0);
+                });
+            } else {
+                app.exit(0);
+            }
+        }
         _ => {}
     }
 }
@@ -777,7 +995,8 @@ fn set_overlay_open(state: State<'_, AppState>, open: bool) {
 }
 
 /// Opens the dedicated zero-flash transparent companion card window snugly beside Chiikawa.
-/// NEVER moves or resizes the `main` pet window -> 100% zero flicker!
+/// - Created lazily on demand & auto-destroyed 15s after closing so 8h idle uses ZERO panel RAM!
+/// - NEVER moves or resizes the `main` pet window -> 100% zero flicker!
 #[tauri::command]
 fn open_card_panel(
     app: AppHandle,
@@ -788,10 +1007,9 @@ fn open_card_panel(
     let Some(main_win) = app.get_webview_window("main") else {
         return "left".to_string();
     };
-    let Some(panel) = app.get_webview_window("panel") else {
-        return "left".to_string();
-    };
 
+    // Cancel any scheduled 15s auto-destroy immediately
+    state.panel_destroy_gen.fetch_add(1, Ordering::Relaxed);
     state.motion.walk_active.store(false, Ordering::Relaxed);
 
     let scale = main_win.scale_factor().unwrap_or(1.0);
@@ -849,18 +1067,109 @@ fn open_card_panel(
         .map(|c| c.always_on_top)
         .unwrap_or(true);
 
-    let _ = panel.set_always_on_top(always_on_top);
-    let _ = panel.set_size(LogicalSize::new(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64));
-    let _ = panel.set_position(PhysicalPosition::new(px, py));
-    let _ = panel.emit(
-        "panel-show",
-        serde_json::json!({ "card": card, "side": side, "data": data }),
-    );
-    let _ = panel.show();
-    let _ = panel.set_position(PhysicalPosition::new(px, py));
-    let _ = panel.set_focus();
+    if let Some(panel) = app.get_webview_window("panel") {
+        let is_booting = state
+            .panel_pending
+            .lock()
+            .map(|p| p.is_some())
+            .unwrap_or(false);
+        if is_booting {
+            if let Ok(mut pending) = state.panel_pending.lock() {
+                *pending = Some(PendingPanelShow {
+                    card,
+                    side: side.to_string(),
+                    data,
+                    px,
+                    py,
+                    always_on_top,
+                });
+            }
+        } else {
+            let _ = panel.set_always_on_top(always_on_top);
+            let _ = panel.set_size(LogicalSize::new(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64));
+            let _ = panel.set_position(PhysicalPosition::new(px, py));
+            let _ = app.emit_to(
+                "panel",
+                "panel-show",
+                serde_json::json!({ "card": card, "side": side, "data": data }),
+            );
+            let _ = panel.show();
+            let _ = panel.set_position(PhysicalPosition::new(px, py));
+            let _ = panel.set_focus();
+        }
+        return side.to_string();
+    }
+
+    if let Ok(mut pending) = state.panel_pending.lock() {
+        *pending = Some(PendingPanelShow {
+            card,
+            side: side.to_string(),
+            data,
+            px,
+            py,
+            always_on_top,
+        });
+    }
+
+    let mut builder = WebviewWindowBuilder::new(
+        &app,
+        "panel",
+        WebviewUrl::App("index.html?view=panel".into()),
+    )
+    .title("Chiikawa 小画板")
+    .inner_size(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(always_on_top)
+    .skip_taskbar(true)
+    .visible(false);
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.accept_first_mouse(true);
+    }
+
+    if let Ok(panel) = builder.build() {
+        #[cfg(target_os = "macos")]
+        let _ = panel.set_visible_on_all_workspaces(true);
+        let _ = panel.set_position(PhysicalPosition::new(px, py));
+        let close_app = app.clone();
+        panel.on_window_event(move |event| {
+            if let WindowEvent::Destroyed = event {
+                let _ = close_app.emit_to("main", "panel-closed", serde_json::json!(null));
+            }
+        });
+    }
 
     side.to_string()
+}
+
+#[tauri::command]
+fn panel_ready(state: State<'_, AppState>) -> Option<serde_json::Value> {
+    state.panel_pending.lock().ok().and_then(|g| {
+        g.as_ref().map(|p| {
+            serde_json::json!({
+                "card": p.card,
+                "side": p.side,
+                "data": p.data,
+            })
+        })
+    })
+}
+
+#[tauri::command]
+fn panel_commit_show(app: AppHandle, state: State<'_, AppState>) {
+    let pending = state.panel_pending.lock().ok().and_then(|mut g| g.take());
+    if let (Some(p), Some(panel)) = (pending, app.get_webview_window("panel")) {
+        let _ = panel.set_always_on_top(p.always_on_top);
+        let _ = panel.set_size(LogicalSize::new(PANEL_LOGICAL_W as f64, PANEL_LOGICAL_H as f64));
+        let _ = panel.set_position(PhysicalPosition::new(p.px, p.py));
+        let _ = panel.show();
+        let _ = panel.set_position(PhysicalPosition::new(p.px, p.py));
+        let _ = panel.set_focus();
+    }
 }
 
 #[tauri::command]
@@ -870,9 +1179,63 @@ fn close_card_panel(app: AppHandle) {
 
 #[tauri::command]
 fn send_panel_action(app: AppHandle, action: serde_json::Value) {
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.emit("panel-action", action);
+    let _ = app.emit_to("main", "panel-action", action);
+}
+
+#[tauri::command]
+fn set_desk_mode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+    desk_char: Option<String>,
+) {
+    let size_key = if let Ok(mut cfg) = state.config.lock() {
+        cfg.desk_mode = enabled;
+        if let Some(ch) = desk_char {
+            cfg.desk_char = ch;
+        }
+        save_config(&app, &cfg);
+        cfg.size_key.clone()
+    } else {
+        "medium".to_string()
+    };
+
+    state.motion.desk_active.store(enabled, Ordering::Relaxed);
+    if enabled {
+        state.motion.walk_active.store(false, Ordering::Relaxed);
     }
+    apply_window_dimensions(&app, &size_key, enabled, false);
+
+    if let Ok(g) = state.desk_item.lock() {
+        if let Some(item) = g.as_ref() {
+            let _ = item.set_checked(enabled);
+        }
+    };
+}
+
+#[tauri::command]
+fn get_input_status() -> bool {
+    input_monitor::has_input_permission()
+}
+
+#[tauri::command]
+fn request_input_permission() -> bool {
+    input_monitor::request_input_permission()
+}
+
+#[tauri::command]
+fn get_system_idle_secs() -> f64 {
+    input_monitor::system_idle_seconds()
+}
+
+#[tauri::command]
+fn exit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
 }
 
 #[tauri::command]
@@ -939,8 +1302,8 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
         }
         if let Some(ow) = patch.offwork_time {
             let label = match &ow {
-                Some(t) => format!("🌇 下班倒计时（已设 {}）", t),
-                None => "🌇 设置下班倒计时…".to_string(),
+                Some(t) => tr(&cfg.lang, &format!("🌇 下班倒计时（已设 {}）", t)),
+                None => tr(&cfg.lang, "🌇 设置下班倒计时…"),
             };
             cfg.offwork_time = ow;
             if let Ok(g) = state.offwork_item.lock() {
@@ -949,7 +1312,31 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
                 }
             };
         }
+        if let Some(dm) = patch.desk_mode {
+            cfg.desk_mode = dm;
+            state.motion.desk_active.store(dm, Ordering::Relaxed);
+            if let Ok(g) = state.desk_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(dm);
+                }
+            };
+        }
+        if let Some(dc) = patch.desk_char {
+            cfg.desk_char = dc;
+        }
+        let mut lang_changed = false;
+        if let Some(new_lang) = patch.lang {
+            let norm = if new_lang == "zh-TW" { "zh-TW" } else { "zh-CN" };
+            if cfg.lang != norm {
+                cfg.lang = norm.to_string();
+                lang_changed = true;
+            }
+        }
         save_config(&app, &cfg);
+        drop(cfg);
+        if lang_changed {
+            rebuild_tray_menu(&app);
+        }
     };
 }
 
@@ -993,14 +1380,18 @@ fn create_tray_icon() -> Image<'static> {
         .unwrap_or_else(|_| Image::new_owned(vec![255; 32 * 32 * 4], 32, 32))
 }
 
-fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool) -> bool {
+fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool, desk_mode: bool) -> bool {
     if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
         return false;
     }
     if focus_active && (0.14..=0.86).contains(&nx) && (0.0..=0.22).contains(&ny) {
         return true;
     }
-    if (0.18..=0.82).contains(&nx) && (0.20..=0.86).contains(&ny) {
+    if desk_mode {
+        if (0.06..=0.94).contains(&nx) && (0.16..=0.88).contains(&ny) {
+            return true;
+        }
+    } else if (0.18..=0.82).contains(&nx) && (0.20..=0.86).contains(&ny) {
         return true;
     }
     if dock_open {
@@ -1057,14 +1448,25 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 if finished {
                     motion.is_lifted.store(false, Ordering::Relaxed);
                     let snapped = maybe_magnetic_snap_bottom(&app);
-                    let _ = win.emit("pet-dropped", snapped);
+                    if !snapped {
+                        if let Ok(pos) = win.outer_position() {
+                            let st = app.state::<AppState>();
+                            if let Ok(mut c) = st.config.lock() {
+                                c.x = Some(pos.x);
+                                c.y = Some(pos.y);
+                                save_config(&app, &c);
+                            };
+                        }
+                    }
+                    let _ = app.emit_to("main", "pet-dropped", snapped);
                 }
                 continue;
             }
 
             // 2. Smooth Rust-Driven Horizontal Roaming within `work_area()`
-            // Never walk while any popover or side card (`panel`) is open!
-            if walking && !power_save && !overlay_open {
+            // Never walk while any popover, side card (`panel`), or Desk Mode is active!
+            let desk_mode = motion.desk_active.load(Ordering::Relaxed);
+            if walking && !power_save && !overlay_open && !desk_mode {
                 if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
                     let scale = win.scale_factor().unwrap_or(1.0);
                     let dir = motion.walk_dir.load(Ordering::Relaxed) as f64;
@@ -1088,11 +1490,11 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                             if next_x <= min_x {
                                 let _ = win.set_position(PhysicalPosition::new(min_x, pos.y));
                                 motion.walk_dir.store(1, Ordering::Relaxed);
-                                let _ = win.emit("pet-edge-turn", 1);
+                                let _ = app.emit_to("main", "pet-edge-turn", 1);
                             } else if next_x >= max_x {
                                 let _ = win.set_position(PhysicalPosition::new(max_x, pos.y));
                                 motion.walk_dir.store(-1, Ordering::Relaxed);
-                                let _ = win.emit("pet-edge-turn", -1);
+                                let _ = app.emit_to("main", "pet-edge-turn", -1);
                             } else {
                                 let _ = win.set_position(PhysicalPosition::new(next_x, pos.y));
                             }
@@ -1115,12 +1517,12 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                     last_ignore = Some(true);
                 }
                 if last_hover {
-                    let _ = win.emit("pet-hover", false);
+                    let _ = app.emit_to("main", "pet-hover", false);
                     last_hover = false;
                 }
                 if last_cursor.is_some() {
                     last_cursor = None;
-                    let _ = win.emit("pet-cursor", serde_json::json!(null));
+                    let _ = app.emit_to("main", "pet-cursor", serde_json::json!(null));
                 }
                 continue;
             }
@@ -1142,7 +1544,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 (true, false)
             } else {
                 let focus_on = motion.focus_active.load(Ordering::Relaxed);
-                let h = point_hits_pet(nx, ny, last_hover, focus_on);
+                let h = point_hits_pet(nx, ny, last_hover, focus_on, desk_mode);
                 (h, !h)
             };
 
@@ -1151,7 +1553,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 last_ignore = Some(should_ignore);
             }
             if hit != last_hover {
-                let _ = win.emit("pet-hover", hit);
+                let _ = app.emit_to("main", "pet-hover", hit);
                 last_hover = hit;
             }
 
@@ -1166,13 +1568,14 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 last_cursor = next_cursor;
                 match next_cursor {
                     Some((qx, qy)) => {
-                        let _ = win.emit(
+                        let _ = app.emit_to(
+                            "main",
                             "pet-cursor",
                             serde_json::json!([qx as f64 / 1000.0, qy as f64 / 1000.0]),
                         );
                     }
                     None => {
-                        let _ = win.emit("pet-cursor", serde_json::json!(null));
+                        let _ = app.emit_to("main", "pet-cursor", serde_json::json!(null));
                     }
                 }
             }
@@ -1202,8 +1605,16 @@ pub fn run() {
             show_context_menu,
             set_overlay_open,
             open_card_panel,
+            panel_ready,
+            panel_commit_show,
             close_card_panel,
             send_panel_action,
+            set_desk_mode,
+            get_input_status,
+            request_input_permission,
+            get_system_idle_secs,
+            exit_app,
+            restart_app,
             cycle_size_preset,
             sync_pet_state
         ])
@@ -1213,7 +1624,8 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let cfg = load_config(&handle);
-            let preset = find_preset(&cfg.size_key);
+            let preset = find_effective_preset(&cfg.size_key, cfg.desk_mode);
+            let desk_active = Arc::new(AtomicBool::new(cfg.desk_mode));
 
             let motion = Arc::new(SharedMotion {
                 overlay_open: AtomicBool::new(false),
@@ -1222,6 +1634,7 @@ pub fn run() {
                 walk_active: AtomicBool::new(false),
                 walk_dir: AtomicI32::new(1),
                 power_save: AtomicBool::new(cfg.power_save),
+                desk_active: desk_active.clone(),
                 is_lifted: AtomicBool::new(false),
                 lift_moved: AtomicBool::new(false),
                 last_move_ms: AtomicU64::new(0),
@@ -1231,6 +1644,9 @@ pub fn run() {
             app.manage(AppState {
                 config: Mutex::new(cfg.clone()),
                 motion: motion.clone(),
+                panel_pending: Mutex::new(None),
+                panel_destroy_gen: Arc::new(AtomicU64::new(0)),
+                desk_item: Mutex::new(None),
                 roam_item: Mutex::new(None),
                 sound_item: Mutex::new(None),
                 power_item: Mutex::new(None),
@@ -1275,26 +1691,22 @@ pub fn run() {
                         if move_motion.is_lifted.load(Ordering::Relaxed) {
                             move_motion.lift_moved.store(true, Ordering::Relaxed);
                             move_motion.last_move_ms.store(now_ms(), Ordering::Relaxed);
-                        }
-                        if !move_motion.walk_active.load(Ordering::Relaxed) {
+                        } else if !move_motion.walk_active.load(Ordering::Relaxed) {
                             let st = move_handle.state::<AppState>();
                             if let Ok(mut c) = st.config.lock() {
-                                c.x = Some(pos.x);
-                                c.y = Some(pos.y);
-                                save_config(&move_handle, &c);
+                                if c.x != Some(pos.x) || c.y != Some(pos.y) {
+                                    c.x = Some(pos.x);
+                                    c.y = Some(pos.y);
+                                    save_config(&move_handle, &c);
+                                }
                             };
                         }
                     }
                 });
             }
 
-            if let Some(panel) = app.get_webview_window("panel") {
-                let _ = panel.set_always_on_top(cfg.always_on_top);
-                let _ = panel.set_skip_taskbar(true);
-                #[cfg(target_os = "macos")]
-                let _ = panel.set_visible_on_all_workspaces(true);
-                let _ = panel.hide();
-            }
+            // Side panel window (`panel`) is created lazily on demand and auto-destroyed
+            // 15s after closing to keep long-running desktop memory footprint minimal!
 
             // Single global menu event listener handles BOTH the tray menu and
             // right-click popup_menu exactly once (registering both win.on_menu_event
@@ -1306,6 +1718,7 @@ pub fn run() {
             let (menu, checks) = build_pet_menu(&handle, &cfg, true)?;
             {
                 let st = app.state::<AppState>();
+                if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
                 if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
                 if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
                 if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
@@ -1320,7 +1733,7 @@ pub fn run() {
             }
 
             let tray_builder = TrayIconBuilder::with_id("chiikawa-tray")
-                .tooltip("原皮吉伊桌宠")
+                .tooltip(tr(&cfg.lang, "原皮吉伊桌宠"))
                 .menu(&menu)
                 .on_tray_icon_event(|tray, event| {
                     // On Windows, left-clicking tray icon quickly brings Chiikawa forward!
@@ -1347,7 +1760,8 @@ pub fn run() {
 
             tray_builder.build(app)?;
 
-            spawn_motion_and_cursor_loop(handle, motion);
+            spawn_motion_and_cursor_loop(handle.clone(), motion);
+            input_monitor::start_global_input_monitor(handle, desk_active);
 
             Ok(())
         })

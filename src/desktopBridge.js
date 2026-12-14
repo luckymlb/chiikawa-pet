@@ -27,13 +27,38 @@ export function createDesktopBridge() {
       async openCardPanel() {
         return null;
       },
+      async panelReady() {
+        return null;
+      },
+      panelCommitShow() {},
       closeCardPanel() {},
       sendPanelAction() {},
       async cycleSizePreset() {
         return null;
       },
+      setDeskMode() {},
+      async getInputStatus() {
+        return true;
+      },
+      async requestInputPermission() {
+        return true;
+      },
+      async getSystemIdleSecs() {
+        return 0;
+      },
+      exitApp() {},
+      restartApp() {},
       syncState() {},
       onCommand() {
+        return () => {};
+      },
+      onGlobalKey() {
+        return () => {};
+      },
+      onGlobalMouse() {
+        return () => {};
+      },
+      onInputPermissionChanged() {
         return () => {};
       },
       onHoverChange() {
@@ -106,6 +131,16 @@ export function createDesktopBridge() {
         return null;
       }
     },
+    async panelReady() {
+      try {
+        return await invoke('panel_ready');
+      } catch {
+        return null;
+      }
+    },
+    panelCommitShow() {
+      invoke('panel_commit_show').catch(() => {});
+    },
     closeCardPanel() {
       invoke('close_card_panel').catch(() => {});
     },
@@ -119,6 +154,39 @@ export function createDesktopBridge() {
         return null;
       }
     },
+    setDeskMode(enabled, deskChar = null) {
+      invoke('set_desk_mode', {
+        enabled: Boolean(enabled),
+        deskChar: deskChar || null,
+      }).catch(() => {});
+    },
+    async getInputStatus() {
+      try {
+        return Boolean(await invoke('get_input_status'));
+      } catch {
+        return false;
+      }
+    },
+    async requestInputPermission() {
+      try {
+        return Boolean(await invoke('request_input_permission'));
+      } catch {
+        return false;
+      }
+    },
+    async getSystemIdleSecs() {
+      try {
+        return Number(await invoke('get_system_idle_secs')) || 0;
+      } catch {
+        return 0;
+      }
+    },
+    exitApp() {
+      invoke('exit_app').catch(() => {});
+    },
+    restartApp() {
+      invoke('restart_app').catch(() => {});
+    },
     syncState(patch) {
       invoke('sync_pet_state', { patch }).catch(() => {});
     },
@@ -127,6 +195,19 @@ export function createDesktopBridge() {
         const d = data || {};
         cb(d.cmd, d.payload);
       });
+    },
+    onGlobalKey(cb) {
+      return subscribe('global-key', (data) => {
+        if (data) cb(data);
+      });
+    },
+    onGlobalMouse(cb) {
+      return subscribe('global-mouse', (data) => {
+        if (data) cb(data);
+      });
+    },
+    onInputPermissionChanged(cb) {
+      return subscribe('input-permission-changed', (granted) => cb(Boolean(granted)));
     },
     onHoverChange(cb) {
       return subscribe('pet-hover', (val) => cb(Boolean(val)));
