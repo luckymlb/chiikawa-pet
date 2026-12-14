@@ -1,0 +1,24 @@
+CHANGELOG.md
+  h_29263acf402856 11
+src-tauri/src/lib.rs
+  h_29263acf402856 29-30,809-810,860,1066-1067
+src-tauri/tauri.conf.json
+  h_29263acf402856 34-35
+src/main.js
+  h_29263acf402856 364-366,494-497,1255,2411-2417
+src/pet/releases.js
+  h_29263acf402856 24,27,31-32,36-37,144-145,153,155-157
+src/styles.css
+  h_29263acf402856 58,1062,1064
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "35ceaf8d8745696aef1cc341cce6dfcda2983058",
+  "prompts": {},
+  "humans": {
+    "h_29263acf402856": {
+      "author": "lucky <1517237253@qq.com>"
+    }
+  }
+}
