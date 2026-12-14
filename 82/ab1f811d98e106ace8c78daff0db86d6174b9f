@@ -1,0 +1,36 @@
+CHANGELOG.md
+  h_29263acf402856 5-13
+README.md
+  h_29263acf402856 15,46-48
+index.html
+  h_29263acf402856 81,258
+package.json
+  h_29263acf402856 3
+src-tauri/Cargo.lock
+  h_29263acf402856 477
+src-tauri/Cargo.toml
+  h_29263acf402856 3
+src-tauri/src/lib.rs
+  h_29263acf402856 15-16,21-32,90,135-138,291-302,306-345,991-998,1002-1003,1033-1045,1301-1302,1496-1501,1514,1516-1529,1534-1541,1545-1570,1656-1663,1757-1760,1810-1813,1871-1879,1881
+src-tauri/tauri.conf.json
+  h_29263acf402856 4
+src/desktopBridge.js
+  h_29263acf402856 89-90,115-119
+src/main.js
+  h_29263acf402856 283-284,487-489,2368-2376,2593-2599
+src/pet/releases.js
+  h_29263acf402856 8,21-24
+src/styles.css
+  h_29263acf402856 899-902,2107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "82ab1f811d98e106ace8c78daff0db86d6174b9f",
+  "prompts": {},
+  "humans": {
+    "h_29263acf402856": {
+      "author": "lucky <1517237253@qq.com>"
+    }
+  }
+}
