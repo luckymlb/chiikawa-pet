@@ -7,12 +7,91 @@
 export class PetAudio {
   constructor() {
     this.enabled = false; // Pet SFX muted by default!
+    this.keySoundEnabled = false; // Optional mechanical keycap thock SFX — OFF by default!
     this.ctx = null;
 
     // Optional procedural focus ambience ('off' | 'rain' | 'fire') — OFF by default
     this.ambienceMode = 'off';
     this._ambNodes = null;
     this._crackleTimer = null;
+    this._lastKeyClickMs = 0;
+  }
+
+  setKeySoundEnabled(flag) {
+    this.keySoundEnabled = Boolean(flag);
+    if (this.keySoundEnabled) {
+      this._ensureCtx();
+    } else {
+      this._maybeSuspendCtx();
+    }
+  }
+
+  toggleKeySound() {
+    this.setKeySoundEnabled(!this.keySoundEnabled);
+    if (this.keySoundEnabled) {
+      this.playKeyClick('mid');
+    }
+    return this.keySoundEnabled;
+  }
+
+  /**
+   * Soft, satisfying mechanical switch "mahjong thock" keycap sound (WebAudio, 0 external files).
+   */
+  playKeyClick(zone = 'mid') {
+    if (!this.keySoundEnabled) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastKeyClickMs < 24) return; // gentle rate limit for key repeats
+    this._lastKeyClickMs = nowMs;
+    try {
+      this._ensureCtx();
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const zoneShift = zone === 'left' ? -14 : zone === 'right' ? 14 : 0;
+      const jitter = (Math.random() - 0.5) * 18;
+
+      // 1) Warm wooden bottom-out thock
+      const thock = ctx.createOscillator();
+      const thockGain = ctx.createGain();
+      thock.type = 'triangle';
+      const baseFreq = 195 + zoneShift + jitter;
+      thock.frequency.setValueAtTime(baseFreq * 1.45, now);
+      thock.frequency.exponentialRampToValueAtTime(Math.max(85, baseFreq * 0.55), now + 0.024);
+      thockGain.gain.setValueAtTime(0.0001, now);
+      thockGain.gain.exponentialRampToValueAtTime(0.075, now + 0.0025);
+      thockGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+      thock.connect(thockGain);
+      thockGain.connect(ctx.destination);
+      thock.onended = () => {
+        try {
+          thock.disconnect();
+          thockGain.disconnect();
+        } catch {}
+      };
+      thock.start(now);
+      thock.stop(now + 0.032);
+
+      // 2) Crisp keycap tactile transient
+      const click = ctx.createOscillator();
+      const clickGain = ctx.createGain();
+      click.type = 'sine';
+      click.frequency.setValueAtTime(2150 + zoneShift * 12 + jitter * 14, now);
+      click.frequency.exponentialRampToValueAtTime(920, now + 0.009);
+      clickGain.gain.setValueAtTime(0.0001, now);
+      clickGain.gain.exponentialRampToValueAtTime(0.024, now + 0.0015);
+      clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.011);
+      click.connect(clickGain);
+      clickGain.connect(ctx.destination);
+      click.onended = () => {
+        try {
+          click.disconnect();
+          clickGain.disconnect();
+        } catch {}
+      };
+      click.start(now);
+      click.stop(now + 0.014);
+    } catch {
+      // ignore audio errors
+    }
   }
 
   setEnabled(flag) {
@@ -181,7 +260,13 @@ export class PetAudio {
   }
 
   _maybeSuspendCtx() {
-    if (this.ctx && !this.enabled && this.ambienceMode === 'off' && this.ctx.state === 'running') {
+    if (
+      this.ctx &&
+      !this.enabled &&
+      !this.keySoundEnabled &&
+      this.ambienceMode === 'off' &&
+      this.ctx.state === 'running'
+    ) {
       this.ctx.suspend().catch(() => {});
     }
   }

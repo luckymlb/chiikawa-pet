@@ -6,10 +6,13 @@ import { getOrDrawDailyFortune } from './pet/fortunes.js';
 import {
   addTodayTodo,
   deleteTodayTodo,
+  flushWorkerStats,
   getDiarySummary,
   getOffworkStatus,
   loadTodayTodos,
   recordDiaryEvent,
+  recordWorkerClick,
+  recordWorkerKey,
   toggleTodayTodo,
   touchDiaryToday,
 } from './pet/diary.js';
@@ -19,6 +22,18 @@ import {
   getLatestRelease,
   markCurrentVersionSeen,
 } from './pet/releases.js';
+import {
+  checkForAppUpdate,
+  getCachedUpdateInfo,
+  RELEASES_PAGE_URL,
+} from './pet/updateChecker.js';
+import {
+  DECIDE_PRESETS,
+  loadDecideCustom,
+  parseDecideOptions,
+  saveDecideCustom,
+} from './pet/decideCard.js';
+import { createRemindersController } from './pet/reminders.js';
 import { PetAudio } from './pet/audio.js';
 import { createDesktopBridge } from './desktopBridge.js';
 
@@ -87,6 +102,9 @@ const dsDays = document.getElementById('ds-days');
 const dsPets = document.getElementById('ds-pets');
 const dsTreats = document.getElementById('ds-treats');
 const dsWork = document.getElementById('ds-work');
+const dsKeys = document.getElementById('ds-keys');
+const dsClicks = document.getElementById('ds-clicks');
+const dsApm = document.getElementById('ds-apm');
 const diaryOffwork = document.getElementById('diary-offwork');
 const diaryBadges = document.getElementById('diary-badges');
 const diaryBadgeHint = document.getElementById('diary-badge-hint');
@@ -164,8 +182,16 @@ const btnPrefGuide = document.getElementById('btn-pref-guide');
 const btnPrefVersion = document.getElementById('btn-pref-version');
 const btnPrefSize = document.getElementById('btn-pref-size');
 const badgePrefSize = document.getElementById('badge-pref-size');
+const btnPrefKeySound = document.getElementById('btn-pref-keysound');
+const badgePrefKeySound = document.getElementById('badge-pref-keysound');
+const btnPrefOpacity = document.getElementById('btn-pref-opacity');
+const badgePrefOpacity = document.getElementById('badge-pref-opacity');
+const btnPrefLock = document.getElementById('btn-pref-lock');
+const badgePrefLock = document.getElementById('badge-pref-lock');
 const btnPrefLang = document.getElementById('btn-pref-lang');
 const badgePrefLang = document.getElementById('badge-pref-lang');
+const btnPrefUpdate = document.getElementById('btn-pref-update');
+const badgePrefUpdate = document.getElementById('badge-pref-update');
 const btnPrefInputPerm = document.getElementById('btn-pref-input-perm');
 const badgePrefInputPerm = document.getElementById('badge-pref-input-perm');
 const prefPermHelp = document.getElementById('pref-perm-help');
@@ -216,6 +242,8 @@ const state = {
   waterReminder: Boolean(prefs.waterReminder),
   offworkTime: prefs.offworkTime || null,
   sizeKey: prefs.sizeKey || 'medium',
+  opacityLevel: prefs.opacityLevel || '100',
+  keySoundEnabled: Boolean(prefs.keySoundEnabled),
   deskMode: Boolean(prefs.deskMode),
   deskChar: prefs.deskChar || 'chiikawa',
   isDragging: false,
@@ -241,20 +269,30 @@ function markActivePlay() {
   wakeRenderLoop();
 }
 
-let focusRemainingSec = 0;
-let focusPaused = false;
-let focusInterval = null;
 let lastWaterRemindMs = Date.now();
 let activeExternalCard = ''; // '' | 'fortune' | 'diary' | 'decide' | 'offwork'
 let inputPermGranted = true;
 let deskBurstTimer = null;
+let updateInfo = getCachedUpdateInfo();
+
+function applyOpacityUI(level) {
+  const norm = level === '80' || level === '60' ? level : '100';
+  state.opacityLevel = norm;
+  const val = norm === '60' ? '0.6' : norm === '80' ? '0.8' : '1';
+  stageEl.style.setProperty('--pet-opacity', val);
+  savePrefs({ opacityLevel: norm });
+}
 
 const deskStage = new DeskStage(deskStageRoot, {
-  onSpawnBurst: (kind, count, ox, oy) => renderer.spawnBurst(kind, count, ox, oy),
+  onSpawnBurst: (kind, count, ox, oy) => {
+    renderer.spawnBurst(kind, count, ox, oy);
+    wakeRenderLoop();
+  },
   onSay: (text, ms) => say(text, ms),
   onSound: (kind) => {
     if (kind === 'chime') audio.playHappyChime();
     else if (kind === 'squeak') audio.playLiftSqueak();
+    else if (kind === 'munch') audio.playMunch();
     else audio.playHappyChirp();
   },
   onCharChanged: (nextId) => {
@@ -263,8 +301,115 @@ const deskStage = new DeskStage(deskStageRoot, {
     desktop.syncState({ desk_char: nextId });
     syncDockStateUI();
   },
+  onKeyMetric: (zone, apmNow) => {
+    audio.playKeyClick(zone);
+    const res = recordWorkerKey(apmNow);
+    if (res.unlockedTyperBadge) {
+      deskStage.triggerCheer('🏆 解锁勋章：⌨️ 键盘冒烟打工人！', '1000键!');
+      audio.playBadgeFanfare();
+    } else if (res.hitMilestone) {
+      deskStage.triggerCheer(`🔥 今日敲满 ${res.hitMilestone} 键啦！辛苦啦♪`, `${res.hitMilestone}键!`);
+      audio.playHappyChime();
+    }
+  },
+  onMouseMetric: () => {
+    recordWorkerClick();
+  },
   getOsIdleSecs: isDesktop ? () => desktop.getSystemIdleSecs() : null,
 });
+
+const reminders = createRemindersController({
+  getState: () => state,
+  onFocusStart: (mins, text) => {
+    focusDot.classList.remove('is-paused');
+    focusPill.classList.remove('hidden');
+    focusTimeEl.textContent = text;
+    stageEl.classList.add('is-focusing');
+    syncDockStateUI();
+    desktop.syncState({ focus_active: true });
+    if (state.deskMode) {
+      deskStage.setFocusActive(true);
+      say(`一起打工 ${mins} 分钟！嗯！`, 2200);
+    } else {
+      setMode('pomodoro', 9999, `一起打工 ${mins} 分钟！嗯！`);
+    }
+    audio.playHappyChirp();
+  },
+  onFocusTick: (_sec, text) => {
+    focusTimeEl.textContent = text;
+  },
+  onFocusPauseChange: (paused) => {
+    focusDot.classList.toggle('is-paused', paused);
+    focusTimeEl.textContent = `${paused ? '⏸ ' : ''}${reminders.formatMmSs(reminders.getFocusRemaining())}`;
+    syncDockStateUI();
+    if (state.deskMode) {
+      deskStage.setFocusActive(!paused);
+      say(paused ? '⏸ 暂停歇一会儿♪' : '▶ 继续一起打工！', 1800);
+    } else {
+      setMode(paused ? 'idle' : 'pomodoro', 9999, paused ? '⏸ 暂停歇一会儿♪' : '▶ 继续一起打工！');
+    }
+  },
+  onFocusStop: (completed) => {
+    focusDot.classList.remove('is-paused');
+    focusPill.classList.add('hidden');
+    stageEl.classList.remove('is-focusing');
+    syncDockStateUI();
+    desktop.syncState({ focus_active: false });
+    if (state.deskMode) {
+      deskStage.setFocusActive(false);
+    }
+    if (completed) {
+      markActivePlay();
+      trackDiary('focusSessions', 1);
+      if (state.deskMode) {
+        deskStage.triggerCheer('打工完成！辛苦啦♪', '完成!');
+      } else {
+        setMode('celebrate', 5.2, '打工完成！辛苦啦♪');
+        renderer.spawnBurst('sparkle', 8, 0, -104);
+        renderer.spawnBurst('heart', 5, 0, -96);
+      }
+      audio.playHappyChime();
+    } else if (state.deskMode) {
+      say('休息一下吧♪', 1600);
+    } else {
+      setMode('idle', 38, '休息一下吧♪');
+    }
+  },
+  onWaterReminder: () => {
+    lastWaterRemindMs = Date.now();
+    if (isGuideActive() || state.weeds.length > 0) return;
+    if (state.deskMode) {
+      deskStage.triggerTeaBreak(false);
+      say('💧 喝口水、远眺休息 20 秒吧♪', 2800);
+    } else {
+      state.treat = 'milk';
+      state.eatQuiet = false;
+      setMode('eat', 6.0, '💧 喝口水、远眺休息 20 秒吧♪');
+    }
+    audio.playHappyChirp();
+  },
+  onOffworkReached: () => {
+    if (state.deskMode) {
+      deskStage.triggerOffworkKick(false);
+      say('🎉 到点下班啦！蹬桌下班!!', 3200);
+    } else {
+      setMode('celebrate', 6.5, '🎉 到点下班啦！今天辛苦啦♪');
+      renderer.spawnBurst('sparkle', 8, 0, -104);
+      renderer.spawnBurst('heart', 6, 0, -96);
+      audio.playHappyChime();
+    }
+  },
+});
+
+function celebratePet(speech = null, durationSec = 3.6, callout = '') {
+  if (state.deskMode) {
+    deskStage.triggerCheer(speech, callout);
+  } else {
+    setMode('celebrate', durationSec, speech);
+    renderer.spawnBurst('sparkle', 6, 0, -104);
+    renderer.spawnBurst('heart', 4, 0, -96);
+  }
+}
 
 function setDeskMode(enabled, playEntrance = true, notifyRust = true) {
   state.deskMode = Boolean(enabled);
@@ -278,6 +423,8 @@ function setDeskMode(enabled, playEntrance = true, notifyRust = true) {
     }
     syncRustWalk();
     petVisualEl?.classList.add('hidden');
+    deskStage.powerSave = state.powerSave;
+    deskStage.focusActive = reminders.isFocusing() && !reminders.isFocusPaused();
     deskStage.activate(state.deskChar, playEntrance);
     if (notifyRust) {
       desktop.setDeskMode(true, state.deskChar);
@@ -340,6 +487,12 @@ const SIZE_LABELS = {
   large: '大号 (大)',
 };
 
+const SIZE_SHORT_LABELS = {
+  small: '迷你',
+  medium: '经典',
+  large: '大号',
+};
+
 const AMBIENCE_LABELS = {
   off: '关',
   rain: '🌧️ 细雨',
@@ -372,7 +525,7 @@ function syncDockStateUI() {
   btnDockPlay.classList.toggle('is-open', !playMenu.classList.contains('hidden'));
   btnDockTreat.classList.toggle('is-open', !treatMenu.classList.contains('hidden'));
   btnDockTools.classList.toggle('is-open', !toolsMenu.classList.contains('hidden'));
-  btnDockTools.classList.toggle('is-active', focusRemainingSec > 0);
+  btnDockTools.classList.toggle('is-active', reminders.isFocusing());
   const ambMode = audio.getAmbience();
   btnDockTools.classList.toggle(
     'has-dot',
@@ -383,14 +536,14 @@ function syncDockStateUI() {
     activeExternalCard === 'diary' || !diaryCard.classList.contains('hidden')
   );
   btnDockPrefs.classList.toggle('is-open', !prefsMenu.classList.contains('hidden'));
-  btnDockPrefs.classList.toggle('has-dot', Boolean(state.powerSave));
+  btnDockPrefs.classList.toggle('has-dot', Boolean(state.powerSave || updateInfo?.hasUpdate));
 
   // Tools popover: Focus running vs idle + Ambience + Live Water / Off-work countdown pills
-  const focusing = focusRemainingSec > 0;
+  const focusing = reminders.isFocusing();
   toolsFocusIdle.classList.toggle('hidden', focusing);
   toolsFocusRunning.classList.toggle('hidden', !focusing);
   if (focusing) {
-    btnToolsPause.textContent = t(focusPaused ? '▶ 继续专注' : '⏸ 暂停专注');
+    btnToolsPause.textContent = t(reminders.isFocusPaused() ? '▶ 继续专注' : '⏸ 暂停专注');
   }
   btnToolsAmbience.classList.toggle('is-on', ambMode !== 'off');
   badgeToolsAmbience.textContent = t(AMBIENCE_LABELS[ambMode] || '关');
@@ -416,36 +569,58 @@ function syncDockStateUI() {
   btnPrefPower.classList.toggle('is-on', state.powerSave);
   lblPrefPower.textContent = t(state.powerSave ? '省电中' : '省电休眠');
 
-  badgePrefSize.textContent = t(SIZE_LABELS[state.sizeKey] || SIZE_LABELS.medium);
+  badgePrefSize.textContent = t(SIZE_SHORT_LABELS[state.sizeKey] || SIZE_SHORT_LABELS.medium);
   stageEl.classList.toggle('is-size-small', state.sizeKey === 'small');
+
+  if (btnPrefKeySound && badgePrefKeySound) {
+    btnPrefKeySound.classList.toggle('is-on', audio.keySoundEnabled);
+    badgePrefKeySound.textContent = t(audio.keySoundEnabled ? '已开' : '关');
+  }
+  if (btnPrefOpacity && badgePrefOpacity) {
+    const isDimmed = state.opacityLevel !== '100';
+    btnPrefOpacity.classList.toggle('is-on', isDimmed);
+    badgePrefOpacity.textContent = `${state.opacityLevel}%`;
+  }
+  if (btnPrefLock && badgePrefLock) {
+    btnPrefLock.classList.toggle('is-on', state.locked);
+    badgePrefLock.textContent = t(state.locked ? '已锁' : '关');
+  }
+  if (btnPrefUpdate && badgePrefUpdate) {
+    const hasUpd = Boolean(updateInfo?.hasUpdate);
+    btnPrefUpdate.classList.toggle('has-update', hasUpd);
+    btnPrefVersion?.classList.toggle('has-update', hasUpd);
+    badgePrefUpdate.textContent = hasUpd
+      ? `v${updateInfo.latestVersion}`
+      : `v${APP_VERSION}`;
+  }
 
   if (btnPrefLang && badgePrefLang) {
     const isTw = getLang() === 'zh-TW';
     btnPrefLang.classList.toggle('is-on', isTw);
-    badgePrefLang.textContent = isTw ? '繁體中文' : '简体中文';
+    badgePrefLang.textContent = isTw ? '繁體' : '简体';
   }
 
   // Desk Mode vs Classic Roam Mode UI sync
   if (btnToggleDesk && playRoamSection && playDeskSection) {
     btnToggleDesk.classList.toggle('is-desk', state.deskMode);
     btnToggleDesk.textContent = t(state.deskMode ? '🐾 自由漫步' : '⌨️ 工位模式');
-    playMenuLabel.textContent = t(
-      state.deskMode
-        ? state.deskChar === 'hachiware'
-          ? '⌨️ 小八工位'
-          : '⌨️ 吉伊工位'
-        : '🎮 和吉伊玩'
-    );
+    const deskLabel =
+      state.deskChar === 'hachiware'
+        ? '⌨️ 小八工位'
+        : state.deskChar === 'usagi'
+          ? '⌨️ 乌萨奇工位'
+          : '⌨️ 吉伊工位';
+    playMenuLabel.textContent = t(state.deskMode ? deskLabel : '🎮 和吉伊玩');
     playRoamSection.classList.toggle('hidden', state.deskMode);
     playDeskSection.classList.toggle('hidden', !state.deskMode);
   }
   if (btnPrefInputPerm && badgePrefInputPerm) {
-    const showPerm = isDesktop && state.deskMode;
+    const showPerm = isDesktop && state.deskMode && !inputPermGranted;
     btnPrefInputPerm.classList.toggle('hidden', !showPerm);
     btnPrefInputPerm.classList.toggle('is-on', inputPermGranted);
     badgePrefInputPerm.textContent = t(inputPermGranted ? '已开启 ✓' : '去授权');
     if (prefPermHelp) {
-      prefPermHelp.classList.toggle('hidden', !(showPerm && !inputPermGranted));
+      prefPermHelp.classList.toggle('hidden', !showPerm);
     }
   }
 }
@@ -467,7 +642,28 @@ setLang(prefs.lang || getLang());
 if (prefs.soundEnabled === true) {
   audio.setEnabled(true);
 }
+if (prefs.keySoundEnabled === true) {
+  audio.setKeySoundEnabled(true);
+}
+applyOpacityUI(state.opacityLevel);
+reminders.syncWaterTimer(state.waterReminder);
+reminders.startOffworkMonitor();
 syncDockStateUI();
+
+// Silent 24h cached update check (runs 4s after launch so startup stays instant)
+setTimeout(() => {
+  checkForAppUpdate(false).then((info) => {
+    if (info && !info.error) {
+      updateInfo = info;
+      syncDockStateUI();
+    }
+  });
+}, 4000);
+
+window.addEventListener('beforeunload', () => flushWorkerStats());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushWorkerStats();
+});
 
 desktop.getInitialConfig().then((cfg) => {
   if (!cfg) {
@@ -482,6 +678,8 @@ desktop.getInitialConfig().then((cfg) => {
   state.waterReminder = Boolean(cfg.water_reminder);
   state.offworkTime = cfg.offwork_time || null;
   state.sizeKey = cfg.size_key || 'medium';
+  state.opacityLevel = cfg.opacity_level || '100';
+  state.keySoundEnabled = Boolean(cfg.key_sound_enabled);
   state.deskMode = Boolean(cfg.desk_mode);
   state.deskChar = cfg.desk_char || 'chiikawa';
   if (cfg.lang === 'zh-TW' || cfg.lang === 'zh-CN') {
@@ -491,6 +689,9 @@ desktop.getInitialConfig().then((cfg) => {
     desktop.setAppLang(getLang());
   }
   audio.setEnabled(Boolean(cfg.sound_enabled));
+  audio.setKeySoundEnabled(state.keySoundEnabled);
+  applyOpacityUI(state.opacityLevel);
+  reminders.syncWaterTimer(state.waterReminder);
   syncDockStateUI();
   if (state.deskMode) {
     setDeskMode(true, true, false);
@@ -661,8 +862,8 @@ function pickNextQuietMode() {
     setMode('idle', 45, null);
     return;
   }
-  if (focusRemainingSec > 0) {
-    setMode(focusPaused ? 'idle' : 'pomodoro', 60, null);
+  if (reminders.isFocusing()) {
+    setMode(reminders.isFocusPaused() ? 'idle' : 'pomodoro', 60, null);
     return;
   }
 
@@ -1371,8 +1572,8 @@ function handlePetDropped() {
 
   if (state.powerSave) {
     setMode('sleep', 99999, null);
-  } else if (focusRemainingSec > 0) {
-    setMode(focusPaused ? 'idle' : 'pomodoro', 60, null);
+  } else if (reminders.isFocusing()) {
+    setMode(reminders.isFocusPaused() ? 'idle' : 'pomodoro', 60, null);
   } else {
     const resumeMode = modeBeforeDrag || 'idle';
     setMode(resumeMode, Math.max(25, state.modeTimer), null);
@@ -1483,25 +1684,19 @@ desktop.onPanelAction((action) => {
   if (!action || !action.type) return;
   markActivePlay();
   if (action.type === 'decide-start') {
-    setMode('brave', 2.8, null);
+    if (!state.deskMode) setMode('brave', 2.8, null);
     audio.playBraveSqueak();
   } else if (action.type === 'decide-win') {
     const winner = String(action.winner || '');
-    setMode('celebrate', 3.6, winner ? `嗯！就选「${winner}」♪` : '嗯！决定好啦♪');
-    renderer.spawnBurst('sparkle', 6, 0, -104);
-    renderer.spawnBurst('heart', 4, 0, -96);
+    celebratePet(winner ? `嗯！就选「${winner}」♪` : '嗯！决定好啦♪', 3.6, '拍板!');
     audio.playHappyChime();
   } else if (action.type === 'fortune-redraw') {
     trackDiary('fortunes', 1);
-    setMode('celebrate', 4.2, null);
-    renderer.spawnBurst('sparkle', 7, 0, -104);
-    renderer.spawnBurst('heart', 3, 0, -96);
+    celebratePet(null, 4.2, '大吉!');
     audio.playHappyChime();
   } else if (action.type === 'todo-done') {
     trackDiary('todosDone', 1);
-    setMode('celebrate', 3.4, '🎉 好厉害！搞定一件♪');
-    renderer.spawnBurst('sparkle', 6, 0, -104);
-    renderer.spawnBurst('heart', 4, 0, -96);
+    celebratePet('🎉 好厉害！搞定一件♪', 3.4, '棒!');
     audio.playHappyChime();
   } else if (action.type === 'offwork-saved') {
     saveOffworkTime(action.time || null);
@@ -1690,6 +1885,11 @@ function triggerFriendCameo(forcedWho = null, shouldCloseCards = true) {
 function feedTreat(treatKey) {
   markActivePlay();
   trackDiary('treats', 1);
+  if (state.deskMode) {
+    closeAllCards();
+    deskStage.triggerFeedTreat(treatKey);
+    return;
+  }
   const labels = {
     cake: '草莓奶油蛋糕♪ 嚼嚼…',
     gingerbread: '脆脆姜饼人♪ 嗯！',
@@ -1721,9 +1921,7 @@ function openDailyFortune(forceRedraw = false) {
     fortuneCard.classList.add('is-shaking');
   }
 
-  setMode('celebrate', 4.2, null);
-  renderer.spawnBurst('sparkle', 7, 0, -104);
-  renderer.spawnBurst('heart', 3, 0, -96);
+  celebratePet(null, 4.2, '抽签!');
   audio.playHappyChime();
 }
 
@@ -1769,6 +1967,9 @@ function openDiaryCard(initialTab = activeDiaryTab) {
   dsPets.textContent = String(s.pets);
   dsTreats.textContent = String(s.treats);
   dsWork.textContent = `${s.focusSessions}/${s.weedsPulled}`;
+  if (dsKeys) dsKeys.textContent = String(s.todayKeys || 0);
+  if (dsClicks) dsClicks.textContent = String(s.todayClicks || 0);
+  if (dsApm) dsApm.textContent = String(s.peakApm || 0);
 
   const ow = getOffworkStatus(state.offworkTime);
   if (ow) {
@@ -1792,37 +1993,10 @@ function openDiaryCard(initialTab = activeDiaryTab) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CHIIKAWA DECISION SPINNER (🎲 吉伊帮我做决定)
+// CHIIKAWA DECISION SPINNER (🎲 吉伊帮我做决定 — powered by ./pet/decideCard.js)
 // ─────────────────────────────────────────────────────────────────────────────
-const DECIDE_PRESETS = {
-  lunch: '拉面, 轻食沙拉, 盖饭, 饺子, 烤肉, 汉堡',
-  tea: '奶茶, 冰拿铁, 水果茶, 草莓蛋糕, 喝白水',
-  buy: '买它！, 再想两天, 先加购物车, 省钱忍住！',
-};
-const DECIDE_STORAGE_KEY = 'chiikawa-decide-custom-v1';
 let decideSpinTimer = null;
 let decideSpinning = false;
-
-function loadDecideCustom(preset) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DECIDE_STORAGE_KEY) || '{}');
-    if (saved[preset]) return saved[preset];
-  } catch {
-    // ignore
-  }
-  return DECIDE_PRESETS[preset] || DECIDE_PRESETS.lunch;
-}
-
-function saveDecideCustom(preset, val) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DECIDE_STORAGE_KEY) || '{}');
-    saved[preset] = val;
-    localStorage.setItem(DECIDE_STORAGE_KEY, JSON.stringify(saved));
-  } catch {
-    // ignore
-  }
-}
-
 let activeDecidePreset = 'lunch';
 
 function openDecideCard() {
@@ -1837,16 +2011,13 @@ function spinDecision() {
   if (decideSpinning) return;
   const raw = decideInput.value.trim() || DECIDE_PRESETS[activeDecidePreset];
   saveDecideCustom(activeDecidePreset, raw);
-  const options = raw
-    .split(/[,，、\s/]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const options = parseDecideOptions(raw);
   if (options.length === 0) return;
 
   markActivePlay();
   decideSpinning = true;
   decideResult.classList.remove('is-winner');
-  setMode('brave', 2.8, null);
+  if (!state.deskMode) setMode('brave', 2.8, null);
   audio.playBraveSqueak();
 
   const winner = options[Math.floor(Math.random() * options.length)];
@@ -1864,9 +2035,7 @@ function spinDecision() {
       decideSpinning = false;
       decideResult.textContent = `✨ 就选「${winner}」啦！`;
       decideResult.classList.add('is-winner');
-      setMode('celebrate', 3.6, `嗯！就选「${winner}」♪`);
-      renderer.spawnBurst('sparkle', 6, 0, -104);
-      renderer.spawnBurst('heart', 4, 0, -96);
+      celebratePet(`嗯！就选「${winner}」♪`, 3.6, '拍板!');
       audio.playHappyChime();
     }
   };
@@ -1965,6 +2134,11 @@ function handleWhatsNewTryAction(type, pageIndex = 0) {
   } else if (type === 'whatsnew-open-todos') {
     markCurrentVersionSeen();
     openDiaryCard('todos');
+  } else if (type === 'whatsnew-open-diary') {
+    markCurrentVersionSeen();
+    openDiaryCard('stats');
+  } else if (type === 'whatsnew-try-opacity') {
+    cycleOpacityPref();
   } else if (type === 'whatsnew-open-fortune') {
     markCurrentVersionSeen();
     openDailyFortune(false);
@@ -2040,10 +2214,9 @@ function refreshOffworkCardStatus() {
   }
 }
 
-let offworkNotifiedDate = '';
 function saveOffworkTime(timeStr) {
   state.offworkTime = timeStr || null;
-  offworkNotifiedDate = '';
+  reminders.resetOffworkCelebrated();
   savePrefs({ offworkTime: state.offworkTime });
   desktop.syncState({ offwork_time: state.offworkTime });
   refreshOffworkCardStatus();
@@ -2061,48 +2234,18 @@ function setWaterReminder(enabled) {
   savePrefs({ waterReminder: state.waterReminder });
   desktop.syncState({ water_reminder: state.waterReminder });
   lastWaterRemindMs = Date.now();
+  reminders.syncWaterTimer(state.waterReminder);
   syncDockStateUI();
   say(state.waterReminder ? '💧 已开启45分钟喝水护眼提醒' : '已关闭喝水提醒', 1800);
 }
 
-// Gentle low-CPU reminder + midnight auto-checkin ticker (checks once every 30s — 0% CPU!)
+// Gentle low-CPU midnight auto-checkin ticker (reminders run inside ./pet/reminders.js)
 setInterval(() => {
-  // Auto-checkin across midnight so overnight sessions never miss a companion day!
   touchDiaryToday();
   if (!toolsMenu.classList.contains('hidden')) {
     syncDockStateUI();
   }
-
-  if (state.powerSave || isGuideActive() || state.weeds.length > 0) return;
-  const nowMs = Date.now();
-
-  // 1. Optional Hydration / Eye-Rest Reminder (every 45 min when enabled)
-  if (state.waterReminder && nowMs - lastWaterRemindMs >= 45 * 60 * 1000) {
-    lastWaterRemindMs = nowMs;
-    state.treat = 'milk';
-    state.eatQuiet = false;
-    setMode('eat', 6.0, '💧 喝口水、远眺休息 20 秒吧♪');
-    audio.playHappyChirp();
-  }
-
-  // 2. Optional Off-Work Countdown Trigger
-  if (state.offworkTime) {
-    const today = new Date().toISOString().slice(0, 10);
-    const st = getOffworkStatus(state.offworkTime);
-    if (st?.justReached && offworkNotifiedDate !== today) {
-      offworkNotifiedDate = today;
-      if (state.deskMode) {
-        deskStage.triggerOffworkKick(false);
-        say('🎉 到点下班啦！蹬桌下班!!', 3200);
-      } else {
-        setMode('celebrate', 6.5, '🎉 到点下班啦！今天辛苦啦♪');
-        renderer.spawnBurst('sparkle', 8, 0, -104);
-        renderer.spawnBurst('heart', 6, 0, -96);
-        audio.playHappyChime();
-      }
-    }
-  }
-}, 30000);
+}, 60000);
 
 function toggleRoam(forcedValue) {
   markActivePlay();
@@ -2130,11 +2273,68 @@ function toggleSound(forcedValue) {
   desktop.syncState({ sound_enabled: next });
 }
 
+function toggleKeySound(forcedValue) {
+  markActivePlay();
+  const next = typeof forcedValue === 'boolean' ? forcedValue : !audio.keySoundEnabled;
+  audio.setKeySoundEnabled(next);
+  state.keySoundEnabled = next;
+  savePrefs({ keySoundEnabled: next });
+  if (next) audio.playKeyClick('mid');
+  syncDockStateUI();
+  say(next ? '🎵 机械轴敲键音效已开启♪' : '已关闭敲键音效', 1500);
+  desktop.syncState({ key_sound_enabled: next });
+}
+
+async function cycleOpacityPref() {
+  markActivePlay();
+  const next = await desktop.cycleOpacity();
+  const target =
+    next ||
+    (state.opacityLevel === '100' ? '80' : state.opacityLevel === '80' ? '60' : '100');
+  applyOpacityUI(target);
+  syncDockStateUI();
+  say(`🎨 透明度：${target}%`, 1400);
+}
+
+let updateBadgeResetTimer = null;
+async function handleManualUpdateCheck() {
+  markActivePlay();
+  if (updateInfo?.hasUpdate) {
+    const url = updateInfo.releaseUrl || RELEASES_PAGE_URL;
+    desktop.openExternalUrl(url);
+    say(`🆕 正在打开 v${updateInfo.latestVersion} 下载页♪`, 2200);
+    return;
+  }
+  clearTimeout(updateBadgeResetTimer);
+  if (badgePrefUpdate) badgePrefUpdate.textContent = t('检查中…');
+  say('🔍 正在检查最新版本…', 1500);
+  const res = await checkForAppUpdate(true);
+  if (res.error) {
+    if (badgePrefUpdate) badgePrefUpdate.textContent = t('失败');
+    updateBadgeResetTimer = setTimeout(() => syncDockStateUI(), 2200);
+    say('检查更新失败，请稍后再试', 2000);
+    return;
+  }
+  updateInfo = res;
+  syncDockStateUI();
+  if (res.hasUpdate) {
+    celebratePet(`🆕 发现新版 v${res.latestVersion}！再点一次去下载♪`, 3.6, '新版!');
+    audio.playHappyChime();
+  } else {
+    if (badgePrefUpdate) badgePrefUpdate.textContent = t('已最新 ✓');
+    updateBadgeResetTimer = setTimeout(() => syncDockStateUI(), 2600);
+    say(`✨ 当前已是最新版 v${APP_VERSION}♪`, 2200);
+  }
+}
+
 function setPowerSave(enabled) {
   state.powerSave = Boolean(enabled);
   savePrefs({ powerSave: state.powerSave });
   syncDockStateUI();
-  if (state.powerSave) {
+  if (state.deskMode) {
+    deskStage.setPowerSave(state.powerSave);
+    say(state.powerSave ? '省电休眠…zZz' : '睡醒啦！继续一起打工♪', 1600);
+  } else if (state.powerSave) {
     setMode('sleep', 99999, '省电休眠…zZz');
   } else {
     markActivePlay();
@@ -2144,71 +2344,20 @@ function setPowerSave(enabled) {
   desktop.syncState({ power_save: state.powerSave });
 }
 
-// Upgraded Focus Pomodoro (15 / 25 / 45 min + Pause / Resume!)
+// Upgraded Focus Pomodoro (15 / 25 / 45 min + Pause / Resume — powered by ./pet/reminders.js!)
 function startFocusPomodoro(minutes = 25) {
   markActivePlay();
   closeAllCards();
   if (state.powerSave) setPowerSave(false);
-
-  const mins = [15, 25, 45].includes(Number(minutes)) ? Number(minutes) : 25;
-  focusRemainingSec = mins * 60;
-  focusPaused = false;
-  focusDot.classList.remove('is-paused');
-  focusPill.classList.remove('hidden');
-  stageEl.classList.add('is-focusing');
-  syncDockStateUI();
-  desktop.syncState({ focus_active: true });
-  updateFocusText();
-  setMode('pomodoro', 9999, `一起打工 ${mins} 分钟！嗯！`);
-  audio.playHappyChirp();
-
-  clearInterval(focusInterval);
-  focusInterval = setInterval(() => {
-    if (focusPaused) return;
-    focusRemainingSec -= 1;
-    updateFocusText();
-    if (focusRemainingSec <= 0) {
-      stopFocusPomodoro(true);
-    }
-  }, 1000);
+  reminders.startFocus(minutes);
 }
 
 function toggleFocusPause() {
-  if (focusRemainingSec <= 0) return;
-  focusPaused = !focusPaused;
-  focusDot.classList.toggle('is-paused', focusPaused);
-  updateFocusText();
-  syncDockStateUI();
-  setMode(focusPaused ? 'idle' : 'pomodoro', 9999, focusPaused ? '⏸ 暂停歇一会儿♪' : '▶ 继续一起打工！');
+  reminders.toggleFocusPause();
 }
 
 function stopFocusPomodoro(completed) {
-  clearInterval(focusInterval);
-  focusInterval = null;
-  focusRemainingSec = 0;
-  focusPaused = false;
-  focusDot.classList.remove('is-paused');
-  focusPill.classList.add('hidden');
-  stageEl.classList.remove('is-focusing');
-  syncDockStateUI();
-  desktop.syncState({ focus_active: false });
-  if (completed) {
-    markActivePlay();
-    trackDiary('focusSessions', 1);
-    setMode('celebrate', 5.2, '打工完成！辛苦啦♪');
-    renderer.spawnBurst('sparkle', 8, 0, -104);
-    renderer.spawnBurst('heart', 5, 0, -96);
-    audio.playHappyChime();
-  } else {
-    setMode('idle', 38, '休息一下吧♪');
-  }
-}
-
-function updateFocusText() {
-  const m = Math.floor(focusRemainingSec / 60);
-  const s = focusRemainingSec % 60;
-  const prefix = focusPaused ? '⏸ ' : '';
-  focusTimeEl.textContent = `${prefix}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  reminders.stopFocus(completed);
 }
 
 // Helper for instant single-tap close buttons (works even when transparent window is unfocused)
@@ -2305,7 +2454,7 @@ btnToolsPause.addEventListener('click', () => {
   closeAllCards();
 });
 btnToolsStop.addEventListener('click', () => {
-  if (focusRemainingSec > 0) stopFocusPomodoro(false);
+  if (reminders.isFocusing()) stopFocusPomodoro(false);
   closeAllCards();
 });
 btnToolsAmbience.addEventListener('click', () => {
@@ -2332,6 +2481,28 @@ btnPrefSound.addEventListener('click', () => toggleSound());
 btnPrefPower.addEventListener('click', () => setPowerSave(!state.powerSave));
 btnPrefGuide.addEventListener('click', () => startOnboarding());
 btnPrefVersion.addEventListener('click', () => openWhatsNewTour(null));
+if (btnPrefKeySound) {
+  btnPrefKeySound.addEventListener('click', () => toggleKeySound());
+}
+if (btnPrefOpacity) {
+  btnPrefOpacity.addEventListener('click', () => cycleOpacityPref());
+}
+if (btnPrefLock) {
+  btnPrefLock.addEventListener('click', async () => {
+    markActivePlay();
+    const next = !state.locked;
+    if (isDesktop) {
+      await desktop.setClickThrough(next);
+    } else {
+      state.locked = next;
+      syncDockStateUI();
+      say(next ? '防误触锁定中（再点解锁）' : '解除锁定啦♪', 1600);
+    }
+  });
+}
+if (btnPrefUpdate) {
+  btnPrefUpdate.addEventListener('click', () => handleManualUpdateCheck());
+}
 if (btnPrefInputPerm) {
   btnPrefInputPerm.addEventListener('click', async () => {
     const granted = await desktop.requestInputPermission();
@@ -2419,9 +2590,7 @@ todoListEl.addEventListener('click', (e) => {
     if (completedNow) {
       markActivePlay();
       trackDiary('todosDone', 1);
-      setMode('celebrate', 3.4, '🎉 好厉害！搞定一件♪');
-      renderer.spawnBurst('sparkle', 6, 0, -104);
-      renderer.spawnBurst('heart', 4, 0, -96);
+      celebratePet('🎉 好厉害！搞定一件♪', 3.4, '棒!');
       audio.playHappyChime();
     }
   }
@@ -2493,7 +2662,7 @@ btnOffworkClear.addEventListener('click', () => saveOffworkTime(null));
 
 bindFastTap(btnFocusToggle, () => toggleFocusPause());
 bindFastTap(btnFocusStop, () => {
-  if (focusRemainingSec > 0) stopFocusPomodoro(false);
+  if (reminders.isFocusing()) stopFocusPomodoro(false);
 });
 bindFastTap(btnWeedStop, () => stopWeedingGame(false));
 
@@ -2625,6 +2794,27 @@ desktop.onCommand((cmd, payload) => {
     case 'sound':
       toggleSound(Boolean(payload));
       break;
+    case 'key-sound':
+      toggleKeySound(Boolean(payload));
+      break;
+    case 'opacity-changed':
+      applyOpacityUI(String(payload || '100'));
+      syncDockStateUI();
+      say(`🎨 透明度：${state.opacityLevel}%`, 1400);
+      break;
+    case 'boss-visibility':
+      if (payload) {
+        if (state.deskMode) {
+          deskStage.triggerGentleBlink(120, 0);
+        } else {
+          triggerSquish(0.6);
+        }
+        say('回来陪你啦♪', 1300);
+      }
+      break;
+    case 'check-update':
+      handleManualUpdateCheck();
+      break;
     case 'power-save':
       setPowerSave(Boolean(payload));
       break;
@@ -2643,6 +2833,7 @@ desktop.onCommand((cmd, payload) => {
       break;
     case 'lock-changed':
       state.locked = Boolean(payload);
+      syncDockStateUI();
       if (state.locked) {
         stageEl.classList.remove('show-dock');
         closeAllCards();

@@ -38,7 +38,7 @@ export function setLang(nextLang) {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = normalized;
     applyDomI18n(document.body);
-    document.title = t('Chiikawa 桌宠 · 原皮吉伊');
+    document.title = t('Chiikawa 桌宠 · 吉伊');
   }
   return currentLang;
 }
@@ -63,6 +63,11 @@ const PHRASE_MAP = [
   ['倒计时', '倒數計時'],
   ['饼干', '餅乾'],
   ['姜饼人', '薑餅人'],
+  ['老板键', '老闆鍵'],
+  ['敲键音效', '敲鍵音效'],
+  ['检查更新', '檢查更新'],
+  ['键盘冒烟打工人', '鍵盤冒煙打工人'],
+  ['乌萨奇', '烏薩奇'],
   ['干劲', '幹勁'],
   ['干杯', '乾杯'],
   ['复习', '複習'],

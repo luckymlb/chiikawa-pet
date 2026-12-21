@@ -5,7 +5,7 @@
  *   (runs interactive What's New upgrade tour without re-forcing basic onboarding!).
  */
 
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.3.0';
 const LAST_SEEN_VERSION_KEY = 'chiikawa-last-seen-version';
 
 // Legacy storage keys from v1.0.0 to detect existing users upgrading for the first time
@@ -17,6 +17,70 @@ const LEGACY_KEYS = [
 ];
 
 export const RELEASES = [
+  {
+    version: '1.3.0',
+    previousVersion: '1.2.1',
+    badge: 'v1.3.0 乌萨奇工位 & 效率升级',
+    pages: [
+      {
+        title: '① 🐰 乌萨奇加入工位 & 零食投喂',
+        items: [
+          {
+            icon: '🐰',
+            name: '吉伊 ↔ 小八 ↔ 乌萨奇 三人换班',
+            desc: '专属奶油黄工位+焦糖布丁，双击头顶或点换班轮流上岗！',
+          },
+          {
+            icon: '🍰',
+            name: '工位投喂零食 & 全状态联动',
+            desc: '工位也能喂 4 种零食、专注锁定不摸鱼、喝水陪喝、省电秒休眠',
+          },
+        ],
+        actions: [
+          { label: '⌨️ 进入工位', type: 'whatsnew-try-desk' },
+          { label: '🤝 喊乌萨奇换班', type: 'whatsnew-try-handoff' },
+        ],
+      },
+      {
+        title: '② ⌨️ 今日敲键战报 & 机械轴音效',
+        items: [
+          {
+            icon: '📊',
+            name: '今日敲键 / 点击 & 里程碑勋章',
+            desc: '陪伴小本本新增今日打字统计，敲满 1000 键解锁「键盘冒烟打工人」',
+          },
+          {
+            icon: '🎵',
+            name: '可选机械轴轻柔敲击音效',
+            desc: '在 ⚙️ 开启「敲键音效」，打字自带治愈麻将音（默认关闭）',
+          },
+        ],
+        actions: [
+          { label: '📓 看敲键战报', type: 'whatsnew-open-diary' },
+          { label: '🎹 试试爆肝', type: 'whatsnew-try-burst' },
+        ],
+      },
+      {
+        title: '③ 🙈 老板键 · 透明度 · 检查更新',
+        items: [
+          {
+            icon: '🙈',
+            name: '老板键一键藏宠 & 透明度调节',
+            desc: '按 ⇧⌘H / Ctrl+Shift+H 一秒隐身，支持 100%/80%/60% 透明度与穿透锁定',
+          },
+          {
+            icon: '🆕',
+            name: '内置版本更新检测',
+            desc: '在 ⚙️ 或托盘随时一键检查 GitHub 最新发行版',
+          },
+        ],
+        actions: [
+          { label: '✨ 切换透明度', type: 'whatsnew-try-opacity' },
+          { label: '🚪 看蹬桌下班', type: 'whatsnew-try-offwork' },
+        ],
+      },
+    ],
+  },
   {
     version: '1.2.1',
     previousVersion: '1.2.0',

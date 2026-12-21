@@ -51,6 +51,23 @@ export function createDesktopBridge() {
       async setAppLang(lang) {
         return lang;
       },
+      async toggleBossHide() {
+        return false;
+      },
+      async setClickThrough(enabled) {
+        return Boolean(enabled);
+      },
+      async cycleOpacity() {
+        return null;
+      },
+      async openExternalUrl(url) {
+        try {
+          window.open(url, '_blank', 'noopener,noreferrer');
+          return true;
+        } catch {
+          return false;
+        }
+      },
       syncState() {},
       onCommand() {
         return () => {};
@@ -201,6 +218,34 @@ export function createDesktopBridge() {
         return await invoke('set_app_lang', { lang: String(lang || 'zh-CN') });
       } catch {
         return null;
+      }
+    },
+    async toggleBossHide() {
+      try {
+        return Boolean(await invoke('toggle_boss_hide_cmd'));
+      } catch {
+        return false;
+      }
+    },
+    async setClickThrough(enabled) {
+      try {
+        return Boolean(await invoke('set_click_through', { enabled: Boolean(enabled) }));
+      } catch {
+        return false;
+      }
+    },
+    async cycleOpacity() {
+      try {
+        return await invoke('cycle_opacity');
+      } catch {
+        return null;
+      }
+    },
+    async openExternalUrl(url) {
+      try {
+        return Boolean(await invoke('open_external_url', { url: String(url || '') }));
+      } catch {
+        return false;
       }
     },
     syncState(patch) {

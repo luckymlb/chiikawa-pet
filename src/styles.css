@@ -373,7 +373,7 @@ body:not(.is-desktop):not(.is-panel-view) .pet-stage.side-right .side-column {
   text-overflow: ellipsis;
   box-shadow: 0 3px 10px rgba(62, 44, 38, 0.16);
   pointer-events: none;
-  z-index: 20;
+  z-index: 50;
   transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -1911,6 +1911,52 @@ body:not(.is-desktop) .mini-dock {
   --mouse-fill: #cdeaff;
 }
 
+.desk-scene.theme-usagi {
+  --chair-fill: #ffe28a;
+  --chair-cushion: #fff1ba;
+  --chair-seat: #ffd464;
+  --kb-deck: #fffdf2;
+  --kb-base: #f2d998;
+  --kb-well: #faecc4;
+  --kb-cap: #ffffff;
+  --kb-cap-side: #ebe0be;
+  --kb-accent: #ffe082;
+  --kb-accent-side: #e8be54;
+  --kb-glow: #ff9f43;
+  --kb-glow-soft: rgba(255, 159, 67, 0.48);
+  --mouse-fill: #ffefb8;
+}
+
+/* Usagi has tall rabbit ears -> slightly taller container anchored at bottom so body matches Chiikawa & Hachiware! */
+.desk-scene.theme-usagi .desk-char-wrap {
+  top: 30px;
+  height: 142px;
+}
+
+.desk-scene.theme-usagi .desk-paw {
+  background: #fff5bc;
+}
+
+.prefs-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.prefs-mini-grid .pop-toggle-row {
+  min-width: 0;
+  padding: 3.5px 4.5px;
+  gap: 2px;
+  font-size: clamp(8.4px, 3.9vw, 9.5px);
+  margin-top: 0 !important;
+}
+
+.prefs-mini-grid .pop-pill {
+  font-size: clamp(7.8px, 3.5vw, 8.6px);
+  padding: 1px 4px;
+  flex-shrink: 0;
+}
+
 /* Swivel Chair (tucked cozily right behind centered character at X=121) */
 .desk-chair-wrap {
   position: absolute;
@@ -2031,7 +2077,8 @@ body:not(.is-desktop) .mini-dock {
 }
 
 /* Calm Breathing & Pose Animations (Pure GPU CSS, 0 Canvas calls!) */
-.desk-scene.is-idle .desk-char-wrap {
+.desk-scene.is-idle .desk-char-wrap,
+.desk-scene.is-focus .desk-char-wrap {
   animation: deskIdleBreath 4.2s ease-in-out infinite;
 }
 
@@ -2060,6 +2107,63 @@ body:not(.is-desktop) .mini-dock {
 
 .desk-scene.is-pet .desk-char-wrap {
   animation: deskPetSquish 0.72s ease-in-out infinite;
+}
+
+.desk-scene.is-eat .desk-char-wrap {
+  animation: deskEatMunch 0.86s ease-in-out infinite;
+}
+
+.desk-scene.is-eat.is-eat-classic .desk-char-wrap {
+  animation: deskEatClassicMunch 0.86s ease-in-out infinite;
+}
+
+.desk-scene.is-eat .desk-hw-wrap {
+  transform: translate3d(0, 10px, 0);
+}
+
+.desk-scene.is-eat .desk-steam {
+  left: 108px;
+  top: 98px;
+}
+
+.desk-treat-prop {
+  position: absolute;
+  left: 50%;
+  bottom: 15px;
+  width: 56px;
+  height: 56px;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(62, 44, 38, 0.14));
+  animation: deskTreatPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.desk-treat-prop.hidden {
+  display: none;
+}
+
+.desk-treat-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@keyframes deskEatMunch {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  28% { transform: translate3d(0, 2px, 0) scale(1.035, 0.965); }
+  58% { transform: translate3d(0, -3px, 0) scale(0.985, 1.025); }
+}
+
+@keyframes deskEatClassicMunch {
+  0%, 100% { transform: translate3d(0, -10px, 0) scale(1.08, 1.08); }
+  28% { transform: translate3d(0, -8px, 0) scale(1.115, 1.045); }
+  58% { transform: translate3d(0, -13px, 0) scale(1.065, 1.105); }
+}
+
+@keyframes deskTreatPop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.55) translateY(10px); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1) translateY(0); }
 }
 
 .desk-scene.is-tea .desk-char-wrap {
@@ -2607,6 +2711,13 @@ body:not(.is-desktop) .mini-dock {
   color: #7c584e;
 }
 
+.desk-callout.is-eat {
+  left: 14px;
+  top: 54px;
+  font-size: 14px;
+  color: #d94154;
+}
+
 .desk-callout.is-sneak {
   left: 18px;
   top: 54px;
@@ -2629,6 +2740,81 @@ body:not(.is-desktop) .mini-dock {
 
 .pref-perm-help.hidden {
   display: none;
+}
+
+/* Today's Desk Worker Stats Bar inside Companion Diary */
+.diary-worker-bar {
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 244, 232, 0.88);
+  border: 1.5px solid rgba(62, 44, 38, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b524a;
+}
+
+.diary-worker-bar b {
+  color: #3e2c26;
+  font-weight: 900;
+}
+
+/* Pet Opacity Adjustment (only affects pet visuals, keeps popovers/menus 100% readable!) */
+.pet-stage {
+  --pet-opacity: 1;
+}
+
+.pet-stage #pet-body-wrap,
+.pet-stage #pet-canvas,
+.pet-stage #desk-stage-root {
+  opacity: var(--pet-opacity, 1);
+  transition: opacity 0.25s ease;
+}
+
+/* Keep Prefs popover compact & crisp even in Desk Mode (238px) & mini mode (170px) */
+#prefs-menu {
+  padding: 5px 6px 6px;
+  max-height: calc(100vh - 52px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+#prefs-menu .pop-grid {
+  gap: 3px;
+}
+
+#prefs-menu .pop-item {
+  padding: 3.5px 4px;
+}
+
+#prefs-menu .pop-divider {
+  margin: 4px 0;
+}
+
+#prefs-menu .prefs-mini-grid {
+  gap: 3px;
+}
+
+#prefs-menu .prefs-mini-grid .pop-toggle-row {
+  padding: 3px 4.5px;
+}
+
+#prefs-menu::-webkit-scrollbar {
+  display: none;
+}
+
+.pop-ver-btn.has-update,
+#btn-pref-update.has-update {
+  border-color: rgba(217, 65, 84, 0.55);
+  background: rgba(255, 235, 240, 0.95);
+}
+
+#btn-pref-update.has-update .pop-pill {
+  background: #d94154;
+  color: #fffdf9;
 }
 
 .pref-perm-tip {

@@ -14,32 +14,12 @@ import {
   markCurrentVersionSeen,
 } from './pet/releases.js';
 
-const DECIDE_PRESETS = {
-  lunch: '拉面, 轻食沙拉, 盖饭, 饺子, 烤肉, 汉堡',
-  tea: '奶茶, 冰拿铁, 水果茶, 草莓蛋糕, 喝白水',
-  buy: '买它！, 再想两天, 先加购物车, 省钱忍住！',
-};
-const DECIDE_STORAGE_KEY = 'chiikawa-decide-custom-v1';
-
-function loadDecideCustom(preset) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DECIDE_STORAGE_KEY) || '{}');
-    if (saved[preset]) return saved[preset];
-  } catch {
-    // ignore
-  }
-  return t(DECIDE_PRESETS[preset] || DECIDE_PRESETS.lunch);
-}
-
-function saveDecideCustom(preset, val) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DECIDE_STORAGE_KEY) || '{}');
-    saved[preset] = val;
-    localStorage.setItem(DECIDE_STORAGE_KEY, JSON.stringify(saved));
-  } catch {
-    // ignore
-  }
-}
+import {
+  DECIDE_PRESETS,
+  loadDecideCustom,
+  parseDecideOptions,
+  saveDecideCustom,
+} from './pet/decideCard.js';
 
 /**
  * Dedicated zero-CPU companion card window controller (`index.html?view=panel`).
@@ -72,6 +52,9 @@ export function initPanelView(desktop) {
   const dsPets = document.getElementById('ds-pets');
   const dsTreats = document.getElementById('ds-treats');
   const dsWork = document.getElementById('ds-work');
+  const dsKeys = document.getElementById('ds-keys');
+  const dsClicks = document.getElementById('ds-clicks');
+  const dsApm = document.getElementById('ds-apm');
   const diaryOffwork = document.getElementById('diary-offwork');
   const diaryBadges = document.getElementById('diary-badges');
   const diaryBadgeHint = document.getElementById('diary-badge-hint');
@@ -181,6 +164,9 @@ export function initPanelView(desktop) {
     dsPets.textContent = String(s.pets);
     dsTreats.textContent = String(s.treats);
     dsWork.textContent = `${s.focusSessions}/${s.weedsPulled}`;
+    if (dsKeys) dsKeys.textContent = String(s.todayKeys || 0);
+    if (dsClicks) dsClicks.textContent = String(s.todayClicks || 0);
+    if (dsApm) dsApm.textContent = String(s.peakApm || 0);
 
     const ow = getOffworkStatus(currentOffworkTime);
     if (ow) {

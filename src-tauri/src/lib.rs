@@ -20,6 +20,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg(target_os = "windows")]
 #[link(name = "user32")]
@@ -53,8 +54,8 @@ const DESK_SIZE_PRESETS: [SizePreset; 3] = [
     SizePreset { key: "large", width: 344, height: 296 },
 ];
 
-const PANEL_LOGICAL_W: u32 = 232;
-const PANEL_LOGICAL_H: u32 = 268;
+const PANEL_LOGICAL_W: u32 = 236;
+const PANEL_LOGICAL_H: u32 = 294;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -66,11 +67,13 @@ struct PetConfig {
     click_through_locked: bool,
     roam_enabled: bool,
     sound_enabled: bool,
+    key_sound_enabled: bool,
+    opacity_level: String, // "100" | "80" | "60"
     power_save: bool,
     water_reminder: bool,
     offwork_time: Option<String>, // e.g. Some("18:00")
     desk_mode: bool,
-    desk_char: String, // "chiikawa" | "hachiware"
+    desk_char: String, // "chiikawa" | "hachiware" | "usagi"
     lang: String,      // "zh-CN" | "zh-TW"
 }
 
@@ -84,6 +87,8 @@ impl Default for PetConfig {
             click_through_locked: false,
             roam_enabled: true,
             sound_enabled: false, // Muted by default!
+            key_sound_enabled: false, // Mechanical key sound OFF by default!
+            opacity_level: "100".to_string(),
             power_save: false,
             water_reminder: false, // Off by default (unobtrusive!)
             offwork_time: None,
@@ -113,6 +118,8 @@ where
 struct StatePatch {
     roam_enabled: Option<bool>,
     sound_enabled: Option<bool>,
+    key_sound_enabled: Option<bool>,
+    opacity_level: Option<String>,
     power_save: Option<bool>,
     focus_active: Option<bool>,
     water_reminder: Option<bool>,
@@ -127,6 +134,7 @@ struct SharedMotion {
     overlay_open: AtomicBool,
     focus_active: AtomicBool,
     click_through_locked: AtomicBool,
+    boss_hidden: AtomicBool,
     walk_active: AtomicBool,
     walk_dir: AtomicI32, // -1 left, +1 right
     power_save: AtomicBool,
@@ -159,6 +167,7 @@ struct AppState {
     desk_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     roam_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     sound_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    key_sound_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     power_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     water_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     offwork_item: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -425,6 +434,7 @@ struct MenuChecks {
     desk: CheckMenuItem<tauri::Wry>,
     roam: CheckMenuItem<tauri::Wry>,
     sound: CheckMenuItem<tauri::Wry>,
+    key_sound: CheckMenuItem<tauri::Wry>,
     power: CheckMenuItem<tauri::Wry>,
     water: CheckMenuItem<tauri::Wry>,
     offwork: MenuItem<tauri::Wry>,
@@ -465,6 +475,7 @@ fn tr(lang: &str, text: &str) -> String {
             '门' => '門', '闭' => '閉', '防' => '防', '静' => '靜', '顶' => '頂',
             '风' => '風', '饼' => '餅', '鱼' => '魚', '电' => '電', '则' => '則',
             '后' => '後', '里' => '裡', '姜' => '薑', '松' => '鬆',
+            '于' => '於', '隐' => '隱', '显' => '顯', '轴' => '軸',
             _ => c,
         })
         .collect()
@@ -483,6 +494,7 @@ fn rebuild_tray_menu(app: &AppHandle) {
                 if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
                 if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
                 if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
+                if let Ok(mut g) = st.key_sound_item.lock() { *g = Some(checks.key_sound); };
                 if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
                 if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
                 if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
@@ -495,7 +507,7 @@ fn rebuild_tray_menu(app: &AppHandle) {
             }
             if let Some(tray) = app_main.tray_by_id("chiikawa-tray") {
                 let _ = tray.set_menu(Some(menu));
-                let _ = tray.set_tooltip(Some(tr(&cfg.lang, "原皮吉伊桌宠")));
+                let _ = tray.set_tooltip(Some(tr(&cfg.lang, "吉伊桌宠")));
             }
         }
     });
@@ -519,11 +531,11 @@ fn build_pet_menu(
     )?;
     let sep1 = PredefinedMenuItem::separator(app)?;
 
-    // Desk Mode & Shift Handoff (New in v1.2.0!)
+    // 1. Mode & Desk Shift
     let desk_item = CheckMenuItem::with_id(
         app,
         "desk_mode",
-        l("⌨️ 工位打工模式（敲键盘 + 摸鱼）"),
+        l("⌨️ 工位打工模式"),
         true,
         cfg.desk_mode,
         None::<&str>,
@@ -531,7 +543,7 @@ fn build_pet_menu(
     let handoff_item = MenuItem::with_id(
         app,
         "desk_handoff",
-        l("🤝 交接换班（吉伊 ↔ 小八）"),
+        l("🤝 交接换班（吉伊 / 小八 / 乌萨奇）"),
         true,
         None::<&str>,
     )?;
@@ -544,7 +556,19 @@ fn build_pet_menu(
     )?;
     let sep_desk = PredefinedMenuItem::separator(app)?;
 
-    // Poses submenu
+    // 2. Treats submenu
+    let feed_cake = MenuItem::with_id(app, "feed_cake", l("🍰 草莓奶油蛋糕"), true, None::<&str>)?;
+    let feed_ginger = MenuItem::with_id(app, "feed_gingerbread", l("🍪 香脆姜饼人"), true, None::<&str>)?;
+    let feed_milk = MenuItem::with_id(app, "feed_milk", l("🥛 暖暖热牛奶"), true, None::<&str>)?;
+    let feed_ramen = MenuItem::with_id(app, "feed_ramen", l("🍜 郎拉面"), true, None::<&str>)?;
+    let feed_sub = Submenu::with_items(
+        app,
+        l("🍰 投喂零食"),
+        true,
+        &[&feed_cake, &feed_ginger, &feed_milk, &feed_ramen],
+    )?;
+
+    // 3. Play & Poses submenu (grouped cleanly!)
     let act_happy = MenuItem::with_id(app, "pose_happy", l("😊 开心欢呼"), true, None::<&str>)?;
     let act_pochette = MenuItem::with_id(app, "pose_pochette", l("🎀 背粉色小熊包"), true, None::<&str>)?;
     let act_brave = MenuItem::with_id(app, "brave", l("⚔️ 举起粉色讨伐棒"), true, None::<&str>)?;
@@ -558,37 +582,49 @@ fn build_pet_menu(
         &[&act_happy, &act_pochette, &act_brave, &act_study, &act_sleep, &act_cry],
     )?;
 
-    // Treats submenu
-    let feed_cake = MenuItem::with_id(app, "feed_cake", l("🍰 草莓奶油蛋糕"), true, None::<&str>)?;
-    let feed_ginger = MenuItem::with_id(app, "feed_gingerbread", l("🍪 香脆姜饼人"), true, None::<&str>)?;
-    let feed_milk = MenuItem::with_id(app, "feed_milk", l("🥛 暖暖热牛奶"), true, None::<&str>)?;
-    let feed_ramen = MenuItem::with_id(app, "feed_ramen", l("🍜 郎拉面"), true, None::<&str>)?;
-    let feed_sub = Submenu::with_items(
-        app,
-        l("🍰 投喂零食"),
-        true,
-        &[&feed_cake, &feed_ginger, &feed_milk, &feed_ramen],
-    )?;
-
-    // Play & Companion items
     let weed_item = MenuItem::with_id(app, "weed_game", l("🌿 一起拔草解压"), true, None::<&str>)?;
-    let cameo_item = MenuItem::with_id(app, "cameo", l("📣 喊小伙伴串门（小八/乌萨奇）"), true, None::<&str>)?;
+    let cameo_item = MenuItem::with_id(app, "cameo", l("📣 喊小伙伴串门（小八 / 乌萨奇）"), true, None::<&str>)?;
     let decide_item = MenuItem::with_id(app, "decide", l("🎲 吉伊帮我做决定"), true, None::<&str>)?;
     let fortune_item = MenuItem::with_id(app, "fortune", l("🎁 今日欧皇抽签"), true, None::<&str>)?;
-    let diary_item = MenuItem::with_id(app, "diary", l("📓 陪伴小本本 & 今日小事"), true, None::<&str>)?;
+    let sep_play_desk = PredefinedMenuItem::separator(app)?;
+    let sep_play_pose = PredefinedMenuItem::separator(app)?;
+    let play_sub = if cfg.desk_mode {
+        Submenu::with_items(
+            app,
+            l("🎮 互动玩法"),
+            true,
+            &[
+                &offwork_demo_item,
+                &sep_play_desk,
+                &weed_item,
+                &cameo_item,
+                &decide_item,
+                &fortune_item,
+                &sep_play_pose,
+                &pose_sub,
+            ],
+        )?
+    } else {
+        Submenu::with_items(
+            app,
+            l("🎮 互动玩法"),
+            true,
+            &[
+                &weed_item,
+                &cameo_item,
+                &decide_item,
+                &fortune_item,
+                &sep_play_pose,
+                &pose_sub,
+            ],
+        )?
+    };
 
-    // Upgraded Focus Pomodoro submenu (15 / 25 / 45 min)
+    // 4. Focus & Daily Reminders combined submenu
     let focus_15 = MenuItem::with_id(app, "focus_15", l("⏱ 轻度专注 · 15 分钟"), true, None::<&str>)?;
     let focus_25 = MenuItem::with_id(app, "focus_25", l("⏱ 经典打工 · 25 分钟"), true, None::<&str>)?;
     let focus_45 = MenuItem::with_id(app, "focus_45", l("⏱ 深度专注 · 45 分钟"), true, None::<&str>)?;
-    let focus_sub = Submenu::with_items(
-        app,
-        l("📖 一起打工专注钟"),
-        true,
-        &[&focus_15, &focus_25, &focus_45],
-    )?;
-
-    // Caring daily reminders submenu (default OFF!)
+    let sep_focus_rem = PredefinedMenuItem::separator(app)?;
     let water_item = CheckMenuItem::with_id(
         app,
         "water_reminder",
@@ -602,19 +638,30 @@ fn build_pet_menu(
         None => l("🌇 设置下班倒计时…"),
     };
     let offwork_item = MenuItem::with_id(app, "offwork_setup", offwork_label, true, None::<&str>)?;
-    let remind_sub = Submenu::with_items(
+    let focus_remind_sub = Submenu::with_items(
         app,
-        l("⏰ 贴心日常提醒"),
+        l("⏱ 专注与提醒"),
         true,
-        &[&water_item, &offwork_item],
+        &[
+            &focus_15,
+            &focus_25,
+            &focus_45,
+            &sep_focus_rem,
+            &water_item,
+            &offwork_item,
+        ],
     )?;
+
+    // 5. Companion Diary (direct high-frequency entry)
+    let diary_item = MenuItem::with_id(app, "diary", l("📓 陪伴小本本 & 今日小事"), true, None::<&str>)?;
 
     let sep2 = PredefinedMenuItem::separator(app)?;
 
+    // 6. Preferences submenu items
     let roam_item = CheckMenuItem::with_id(
         app,
         "roam",
-        l("🐾 自由漫步（取消则安静蹲角）"),
+        l("🐾 自由漫步"),
         true,
         cfg.roam_enabled,
         None::<&str>,
@@ -622,15 +669,23 @@ fn build_pet_menu(
     let sound_item = CheckMenuItem::with_id(
         app,
         "sound",
-        l("🔊 开启互动声音"),
+        l("🔊 互动声音"),
         true,
         cfg.sound_enabled,
+        None::<&str>,
+    )?;
+    let key_sound_item = CheckMenuItem::with_id(
+        app,
+        "key_sound",
+        l("🎵 敲键机械轴音效"),
+        true,
+        cfg.key_sound_enabled,
         None::<&str>,
     )?;
     let power_item = CheckMenuItem::with_id(
         app,
         "power_save",
-        l("🌙 省电休眠模式（超低 CPU）"),
+        l("🌙 省电休眠模式"),
         true,
         cfg.power_save,
         None::<&str>,
@@ -662,6 +717,47 @@ fn build_pet_menu(
     )?;
     let size_sub = Submenu::with_items(app, l("📐 宠物大小"), true, &[&size_s, &size_m, &size_l])?;
 
+    let op_100 = CheckMenuItem::with_id(
+        app,
+        "opacity_100",
+        l("100% 不透明"),
+        true,
+        cfg.opacity_level != "80" && cfg.opacity_level != "60",
+        None::<&str>,
+    )?;
+    let op_80 = CheckMenuItem::with_id(
+        app,
+        "opacity_80",
+        l("80% 轻透"),
+        true,
+        cfg.opacity_level == "80",
+        None::<&str>,
+    )?;
+    let op_60 = CheckMenuItem::with_id(
+        app,
+        "opacity_60",
+        l("60% 柔和半透"),
+        true,
+        cfg.opacity_level == "60",
+        None::<&str>,
+    )?;
+    let opacity_sub = Submenu::with_items(app, l("🎨 透明度"), true, &[&op_100, &op_80, &op_60])?;
+
+    let is_boss_hidden = app
+        .try_state::<AppState>()
+        .map(|s| s.motion.boss_hidden.load(Ordering::Relaxed))
+        .unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    let boss_shortcut_hint = "⇧⌘H";
+    #[cfg(not(target_os = "macos"))]
+    let boss_shortcut_hint = "Ctrl+Shift+H";
+    let boss_label = if is_boss_hidden {
+        l(&format!("👁️ 显示桌宠 ({})", boss_shortcut_hint))
+    } else {
+        l(&format!("🙈 老板键隐藏 ({})", boss_shortcut_hint))
+    };
+    let boss_hide_item = MenuItem::with_id(app, "boss_hide", boss_label, true, None::<&str>)?;
+
     let lang_label = if lang == "zh-TW" {
         "🌐 介面語言：繁體中文（切換簡體）"
     } else {
@@ -680,7 +776,7 @@ fn build_pet_menu(
     let lock_item = CheckMenuItem::with_id(
         app,
         "lock",
-        l("🔒 穿透锁定（防误触）"),
+        l("🔒 穿透锁定"),
         true,
         cfg.click_through_locked,
         None::<&str>,
@@ -695,6 +791,52 @@ fn build_pet_menu(
         autostart_enabled,
         None::<&str>,
     )?;
+    let reset_pos = MenuItem::with_id(app, "reset_pos", l("↺ 回到桌面右下角"), true, None::<&str>)?;
+
+    let sep_pref1 = PredefinedMenuItem::separator(app)?;
+    let sep_pref2 = PredefinedMenuItem::separator(app)?;
+    let prefs_sub = if for_tray {
+        Submenu::with_items(
+            app,
+            l("⚙️ 偏好设置"),
+            true,
+            &[
+                &sound_item,
+                &key_sound_item,
+                &power_item,
+                &roam_item,
+                &sep_pref1,
+                &size_sub,
+                &opacity_sub,
+                &lang_item,
+                &sep_pref2,
+                &pin_item,
+                &autostart_item,
+                &reset_pos,
+            ],
+        )?
+    } else {
+        Submenu::with_items(
+            app,
+            l("⚙️ 偏好设置"),
+            true,
+            &[
+                &sound_item,
+                &key_sound_item,
+                &power_item,
+                &roam_item,
+                &sep_pref1,
+                &size_sub,
+                &opacity_sub,
+                &lang_item,
+                &sep_pref2,
+                &pin_item,
+                &reset_pos,
+            ],
+        )?
+    };
+
+    // 7. About & Help submenu
     let whats_new_item = MenuItem::with_id(
         app,
         "whats_new",
@@ -702,80 +844,47 @@ fn build_pet_menu(
         true,
         None::<&str>,
     )?;
+    let check_update_item = MenuItem::with_id(
+        app,
+        "check_update",
+        l("🆕 检查版本更新"),
+        true,
+        None::<&str>,
+    )?;
     let guide_item = MenuItem::with_id(app, "guide", l("❓ 玩法新手引导"), true, None::<&str>)?;
-    let reset_pos = MenuItem::with_id(app, "reset_pos", l("↺ 回到桌面右下角"), true, None::<&str>)?;
+    let help_sub = Submenu::with_items(
+        app,
+        l("✨ 关于与帮助"),
+        true,
+        &[&whats_new_item, &check_update_item, &guide_item],
+    )?;
 
     let sep3 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", l("退出吉伊桌宠"), true, None::<&str>)?;
 
-    let menu = if for_tray {
-        Menu::with_items(
-            app,
-            &[
-                &title_item,
-                &sep1,
-                &desk_item,
-                &handoff_item,
-                &offwork_demo_item,
-                &sep_desk,
-                &pose_sub,
-                &feed_sub,
-                &weed_item,
-                &cameo_item,
-                &decide_item,
-                &fortune_item,
-                &diary_item,
-                &focus_sub,
-                &remind_sub,
-                &sep2,
-                &roam_item,
-                &sound_item,
-                &power_item,
-                &size_sub,
-                &lang_item,
-                &pin_item,
-                &lock_item,
-                &autostart_item,
-                &whats_new_item,
-                &guide_item,
-                &reset_pos,
-                &sep3,
-                &quit_item,
-            ],
-        )?
-    } else {
-        Menu::with_items(
-            app,
-            &[
-                &desk_item,
-                &handoff_item,
-                &offwork_demo_item,
-                &sep_desk,
-                &pose_sub,
-                &feed_sub,
-                &weed_item,
-                &cameo_item,
-                &decide_item,
-                &fortune_item,
-                &diary_item,
-                &focus_sub,
-                &remind_sub,
-                &sep2,
-                &roam_item,
-                &sound_item,
-                &power_item,
-                &size_sub,
-                &lang_item,
-                &pin_item,
-                &lock_item,
-                &whats_new_item,
-                &guide_item,
-                &reset_pos,
-                &sep3,
-                &quit_item,
-            ],
-        )?
-    };
+    let mut top_items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::with_capacity(16);
+    if for_tray {
+        top_items.push(&title_item);
+        top_items.push(&sep1);
+    }
+    top_items.push(&desk_item);
+    if cfg.desk_mode {
+        top_items.push(&handoff_item);
+    }
+    top_items.push(&sep_desk);
+    top_items.push(&feed_sub);
+    top_items.push(&play_sub);
+    top_items.push(&focus_remind_sub);
+    top_items.push(&diary_item);
+    top_items.push(&sep2);
+    top_items.push(&boss_hide_item);
+    top_items.push(&lock_item);
+    top_items.push(&prefs_sub);
+    top_items.push(&help_sub);
+    top_items.push(&sep3);
+    top_items.push(&quit_item);
+
+    let menu = Menu::with_items(app, &top_items)?;
 
     Ok((
         menu,
@@ -783,6 +892,7 @@ fn build_pet_menu(
             desk: desk_item,
             roam: roam_item,
             sound: sound_item,
+            key_sound: key_sound_item,
             power: power_item,
             water: water_item,
             offwork: offwork_item,
@@ -800,8 +910,10 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
     let st = app.state::<AppState>();
     match id {
         "desk_mode" => {
-            let (next, size_key) = if let Ok(c) = st.config.lock() {
-                (!c.desk_mode, c.size_key.clone())
+            let (next, size_key) = if let Ok(mut c) = st.config.lock() {
+                c.desk_mode = !c.desk_mode;
+                save_config(app, &c);
+                (c.desk_mode, c.size_key.clone())
             } else {
                 (true, "medium".to_string())
             };
@@ -810,11 +922,7 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
                 st.motion.walk_active.store(false, Ordering::Relaxed);
             }
             apply_window_dimensions(app, &size_key, next, false);
-            if let Ok(g) = st.desk_item.lock() {
-                if let Some(item) = g.as_ref() {
-                    let _ = item.set_checked(next);
-                }
-            };
+            rebuild_tray_menu(app);
             emit_cmd(app, "desk-mode", serde_json::json!(next));
         }
         "desk_handoff" => emit_cmd(app, "desk-handoff", serde_json::json!(null)),
@@ -839,6 +947,28 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "focus_45" => emit_cmd(app, "focus", serde_json::json!(45)),
         "offwork_setup" => emit_cmd(app, "offwork-setup", serde_json::json!(null)),
         "whats_new" => emit_cmd(app, "whats-new", serde_json::json!(null)),
+        "check_update" => emit_cmd(app, "check-update", serde_json::json!(null)),
+        "boss_hide" => {
+            toggle_boss_hide(app);
+        }
+        "key_sound" => {
+            let next = if let Ok(mut c) = st.config.lock() {
+                c.key_sound_enabled = !c.key_sound_enabled;
+                save_config(app, &c);
+                c.key_sound_enabled
+            } else {
+                false
+            };
+            if let Ok(g) = st.key_sound_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(next);
+                }
+            };
+            emit_cmd(app, "key-sound", serde_json::json!(next));
+        }
+        "opacity_100" => apply_opacity_level(app, "100"),
+        "opacity_80" => apply_opacity_level(app, "80"),
+        "opacity_60" => apply_opacity_level(app, "60"),
         "guide" => emit_cmd(app, "guide", serde_json::json!(null)),
         "water_reminder" => {
             let next = if let Ok(mut c) = st.config.lock() {
@@ -1380,6 +1510,120 @@ fn set_app_lang(app: AppHandle, state: State<'_, AppState>, lang: String) -> Str
     norm
 }
 
+fn toggle_boss_hide(app: &AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    let was_hidden = st.motion.boss_hidden.load(Ordering::Relaxed);
+    let next_hidden = !was_hidden;
+    st.motion.boss_hidden.store(next_hidden, Ordering::Relaxed);
+    if next_hidden {
+        st.motion.walk_active.store(false, Ordering::Relaxed);
+        hide_card_panel_window(app);
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.hide();
+        }
+    } else if let Some(win) = app.get_webview_window("main") {
+        let always_on_top = st
+            .config
+            .lock()
+            .ok()
+            .map(|c| c.always_on_top)
+            .unwrap_or(true);
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_always_on_top(always_on_top);
+        emit_cmd(app, "boss-visibility", serde_json::json!(true));
+    }
+    rebuild_tray_menu(app);
+    next_hidden
+}
+
+fn apply_opacity_level(app: &AppHandle, level: &str) {
+    let norm = match level {
+        "80" => "80",
+        "60" => "60",
+        _ => "100",
+    };
+    let st = app.state::<AppState>();
+    if let Ok(mut c) = st.config.lock() {
+        c.opacity_level = norm.to_string();
+        save_config(app, &c);
+    }
+    rebuild_tray_menu(app);
+    emit_cmd(app, "opacity-changed", serde_json::json!(norm));
+}
+
+#[tauri::command]
+fn toggle_boss_hide_cmd(app: AppHandle) -> bool {
+    toggle_boss_hide(&app)
+}
+
+#[tauri::command]
+fn set_click_through(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> bool {
+    if let Ok(mut c) = state.config.lock() {
+        c.click_through_locked = enabled;
+        save_config(&app, &c);
+    }
+    state
+        .motion
+        .click_through_locked
+        .store(enabled, Ordering::Relaxed);
+    if enabled {
+        hide_card_panel_window(&app);
+    }
+    #[cfg(not(target_os = "windows"))]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_ignore_cursor_events(enabled);
+    }
+    if let Ok(g) = state.lock_item.lock() {
+        if let Some(item) = g.as_ref() {
+            let _ = item.set_checked(enabled);
+        }
+    };
+    emit_cmd(&app, "lock-changed", serde_json::json!(enabled));
+    enabled
+}
+
+#[tauri::command]
+fn cycle_opacity(app: AppHandle, state: State<'_, AppState>) -> String {
+    let cur = state
+        .config
+        .lock()
+        .ok()
+        .map(|c| c.opacity_level.clone())
+        .unwrap_or_else(|| "100".to_string());
+    let next = match cur.as_str() {
+        "100" => "80",
+        "80" => "60",
+        _ => "100",
+    };
+    apply_opacity_level(&app, next);
+    next.to_string()
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> bool {
+    if !url.starts_with("https://github.com/luckymlb/chiikawa-pet") {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&url).spawn().is_ok()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .creation_flags(0x08000000)
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        std::process::Command::new("xdg-open").arg(&url).spawn().is_ok()
+    }
+}
+
 #[tauri::command]
 fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch) {
     if let Ok(mut cfg) = state.config.lock() {
@@ -1401,6 +1645,26 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
                     let _ = item.set_checked(sound);
                 }
             };
+        }
+        if let Some(ks) = patch.key_sound_enabled {
+            cfg.key_sound_enabled = ks;
+            if let Ok(g) = state.key_sound_item.lock() {
+                if let Some(item) = g.as_ref() {
+                    let _ = item.set_checked(ks);
+                }
+            };
+        }
+        let mut opacity_changed = false;
+        if let Some(op) = patch.opacity_level {
+            let norm = match op.as_str() {
+                "80" => "80",
+                "60" => "60",
+                _ => "100",
+            };
+            if cfg.opacity_level != norm {
+                cfg.opacity_level = norm.to_string();
+                opacity_changed = true;
+            }
         }
         if let Some(ps) = patch.power_save {
             cfg.power_save = ps;
@@ -1437,7 +1701,11 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
                 }
             };
         }
+        let mut desk_mode_changed = false;
         if let Some(dm) = patch.desk_mode {
+            if cfg.desk_mode != dm {
+                desk_mode_changed = true;
+            }
             cfg.desk_mode = dm;
             state.motion.desk_active.store(dm, Ordering::Relaxed);
             if let Ok(g) = state.desk_item.lock() {
@@ -1459,7 +1727,7 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
         }
         save_config(&app, &cfg);
         drop(cfg);
-        if lang_changed {
+        if lang_changed || opacity_changed || desk_mode_changed {
             rebuild_tray_menu(&app);
         }
     };
@@ -1778,6 +2046,15 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        toggle_boss_hide(app);
+                    }
+                })
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             get_initial_config,
             set_walk_state,
@@ -1797,6 +2074,10 @@ pub fn run() {
             restart_app,
             cycle_size_preset,
             set_app_lang,
+            toggle_boss_hide_cmd,
+            set_click_through,
+            cycle_opacity,
+            open_external_url,
             sync_pet_state
         ])
         .setup(|app| {
@@ -1812,6 +2093,7 @@ pub fn run() {
                 overlay_open: AtomicBool::new(false),
                 focus_active: AtomicBool::new(false),
                 click_through_locked: AtomicBool::new(cfg.click_through_locked),
+                boss_hidden: AtomicBool::new(false),
                 walk_active: AtomicBool::new(false),
                 walk_dir: AtomicI32::new(1),
                 power_save: AtomicBool::new(cfg.power_save),
@@ -1835,6 +2117,7 @@ pub fn run() {
                 desk_item: Mutex::new(None),
                 roam_item: Mutex::new(None),
                 sound_item: Mutex::new(None),
+                key_sound_item: Mutex::new(None),
                 power_item: Mutex::new(None),
                 water_item: Mutex::new(None),
                 offwork_item: Mutex::new(None),
@@ -1925,6 +2208,7 @@ pub fn run() {
                 if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
                 if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
                 if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
+                if let Ok(mut g) = st.key_sound_item.lock() { *g = Some(checks.key_sound); };
                 if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
                 if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
                 if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
@@ -1937,7 +2221,7 @@ pub fn run() {
             }
 
             let tray_builder = TrayIconBuilder::with_id("chiikawa-tray")
-                .tooltip(tr(&cfg.lang, "原皮吉伊桌宠"))
+                .tooltip(tr(&cfg.lang, "吉伊桌宠"))
                 .menu(&menu)
                 .on_tray_icon_event(|tray, event| {
                     // On Windows, left-clicking tray icon quickly brings Chiikawa forward!
@@ -1948,10 +2232,10 @@ pub fn run() {
                         ..
                     } = event
                     {
+                        let st = tray.app_handle().state::<AppState>();
+                        st.motion.boss_hidden.store(false, Ordering::Relaxed);
                         if let Some(win) = tray.app_handle().get_webview_window("main") {
-                            let always_on_top = tray
-                                .app_handle()
-                                .state::<AppState>()
+                            let always_on_top = st
                                 .config
                                 .lock()
                                 .ok()
@@ -1962,6 +2246,7 @@ pub fn run() {
                             let _ = win.set_always_on_top(always_on_top);
                             let _ = win.set_focus();
                         }
+                        rebuild_tray_menu(tray.app_handle());
                     }
                     #[cfg(target_os = "macos")]
                     let _ = (tray, event);
@@ -1973,6 +2258,10 @@ pub fn run() {
             let tray_builder = tray_builder.icon(create_tray_icon());
 
             tray_builder.build(app)?;
+
+            // Register Boss Key global shortcut (Cmd+Shift+H on macOS / Ctrl+Shift+H on Windows).
+            // Fails gracefully if another app already claimed the shortcut.
+            let _ = app.global_shortcut().register("CommandOrControl+Shift+H");
 
             spawn_motion_and_cursor_loop(handle.clone(), motion);
             input_monitor::start_global_input_monitor(handle, desk_active);
@@ -2006,5 +2295,20 @@ mod tests {
         let legacy: PetConfig = serde_json::from_str(r#"{"size_key":"large"}"#).unwrap();
         assert_eq!(legacy.size_key, "large");
         assert_eq!(legacy.lang, "");
+        assert_eq!(legacy.opacity_level, "100");
+        assert!(!legacy.key_sound_enabled);
+    }
+
+    #[test]
+    fn pet_config_persists_v130_fields_usagi_opacity_keysound() {
+        let mut cfg = PetConfig::default();
+        cfg.desk_char = "usagi".to_string();
+        cfg.opacity_level = "80".to_string();
+        cfg.key_sound_enabled = true;
+        let json = serde_json::to_string(&cfg).unwrap();
+        let loaded: PetConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.desk_char, "usagi");
+        assert_eq!(loaded.opacity_level, "80");
+        assert!(loaded.key_sound_enabled);
     }
 }

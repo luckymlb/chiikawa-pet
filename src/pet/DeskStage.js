@@ -11,6 +11,10 @@ import chiikawaFish from '../assets/sprites/desk/chiikawa_fish.png';
 import chiikawaPhone from '../assets/sprites/desk/chiikawa_phone.png';
 import chiikawaStartled from '../assets/sprites/desk/chiikawa_startled.png';
 import chiikawaHappy from '../assets/sprites/classic/happy.png';
+import chiikawaEatCake from '../assets/sprites/classic/eat.png';
+import chiikawaEatGingerbread from '../assets/sprites/classic/eat_gingerbread.png';
+import chiikawaEatMilk from '../assets/sprites/classic/eat_milk.png';
+import chiikawaEatRamen from '../assets/sprites/classic/eat_ramen.png';
 
 import hachiwareIdle from '../assets/sprites/desk/hachiware_idle.png';
 import hachiwareWork from '../assets/sprites/desk/hachiware_work.png';
@@ -23,6 +27,19 @@ import hachiwareTea from '../assets/sprites/desk/hachiware_tea.png';
 import hachiwareFish from '../assets/sprites/desk/hachiware_fish.png';
 import hachiwarePhone from '../assets/sprites/desk/hachiware_phone.png';
 import hachiwareStand from '../assets/sprites/desk/hachiware_stand.png';
+
+import usagiIdle from '../assets/sprites/desk/usagi_idle.png';
+import usagiWork from '../assets/sprites/desk/usagi_work.png';
+import usagiEffort from '../assets/sprites/desk/usagi_effort.png';
+import usagiBlink from '../assets/sprites/desk/usagi_blink.png';
+import usagiCheer from '../assets/sprites/desk/usagi_cheer.png';
+import usagiSleep from '../assets/sprites/desk/usagi_sleep.png';
+import usagiPet from '../assets/sprites/desk/usagi_pet.png';
+import usagiTea from '../assets/sprites/desk/usagi_tea.png';
+import usagiFish from '../assets/sprites/desk/usagi_fish.png';
+import usagiPhone from '../assets/sprites/desk/usagi_phone.png';
+import usagiStartled from '../assets/sprites/desk/usagi_startled.png';
+import usagiStand from '../assets/sprites/desk/usagi_stand.png';
 
 /**
  * Zero-Leak Desk Worker Stage (⌨️ 吉伊 ↔ 小八 工位打工模式).
@@ -56,12 +73,22 @@ export const DESK_CHARACTERS = {
       phone: chiikawaPhone,
       startled: chiikawaStartled,
       stand: chiikawaHappy,
+      eat_cake: chiikawaEatCake,
+      eat_gingerbread: chiikawaEatGingerbread,
+      eat_milk: chiikawaEatMilk,
+      eat_ramen: chiikawaEatRamen,
     },
     teaText: '呼呼~',
     teaSpeech: '喝口热茶歇一会儿♪',
     fishSpeech: '摸鱼中…嘘♪',
     phoneSpeech: '悄悄刷一下手机…',
     handoffLine: '吉伊接班啦！嗯！',
+    treatSpeech: {
+      cake: '草莓奶油蛋糕♪ 嚼嚼…',
+      gingerbread: '脆脆姜饼人♪ 嗯！',
+      milk: '咕嘟咕嘟…暖呼呼♪',
+      ramen: '吸溜吸溜…郎拉面太香了！',
+    },
   },
   hachiware: {
     id: 'hachiware',
@@ -86,8 +113,109 @@ export const DESK_CHARACTERS = {
     fishSpeech: '小八也在摸鱼中…♪',
     phoneSpeech: '偷偷刷会儿手机…',
     handoffLine: '小八来接班啦！交给我吧♪',
+    treatSpeech: {
+      cake: '草莓蛋糕最棒了♪ 嚼嚼…',
+      gingerbread: '咔嚓咔嚓！姜饼人真脆♪',
+      milk: '暖呼呼的热牛奶…太幸福啦♪',
+      ramen: '吸溜吸溜…郎拉面超好吃！',
+    },
+  },
+  usagi: {
+    id: 'usagi',
+    name: '乌萨奇',
+    themeClass: 'theme-usagi',
+    sprites: {
+      idle: usagiIdle,
+      work: usagiWork,
+      effort: usagiEffort,
+      blink: usagiBlink,
+      cheer: usagiCheer,
+      sleep: usagiSleep,
+      pet: usagiPet,
+      tea: usagiTea,
+      fish: usagiFish,
+      phone: usagiPhone,
+      startled: usagiStartled,
+      stand: usagiStand,
+    },
+    teaText: '呀哈~',
+    teaSpeech: '呀哈！焦糖布丁最香啦♪',
+    fishSpeech: '乌拉！摸鱼时间到♪',
+    phoneSpeech: '嘿嘿…偷偷刷会儿手机♪',
+    handoffLine: '呀哈!! 乌萨奇接班啦!!',
+    treatSpeech: {
+      cake: '呀哈！草莓蛋糕一口吞♪',
+      gingerbread: '乌拉！姜饼人脆脆的♪',
+      milk: '咕嘟咕嘟…暖呼呼的呀哈♪',
+      ramen: '吸溜吸溜!! 郎拉面最棒了!!',
+    },
   },
 };
+
+export const DESK_CHAR_ORDER = ['chiikawa', 'hachiware', 'usagi'];
+
+const TREAT_CALLOUTS = {
+  cake: '嚼嚼~',
+  gingerbread: '咔嚓~',
+  milk: '咕嘟~',
+  ramen: '吸溜~',
+};
+
+function buildTreatPropSvg(treatKey) {
+  if (treatKey === 'gingerbread') {
+    return `
+      <svg class="desk-treat-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M32 10 C39 10 44 15 44 21 C44 24.5 42 27.5 39.5 29 L48 31.5 C51.5 32.5 52.5 36.5 50 39 C48.2 40.8 45.2 40.5 42 39.2 L40 38.5 L42.8 50.5 C43.6 54 41 57 37.5 57 C34.5 57 33 55 32 51.8 C31 55 29.5 57 26.5 57 C23 57 20.4 54 21.2 50.5 L24 38.5 L22 39.2 C18.8 40.5 15.8 40.8 14 39 C11.5 36.5 12.5 32.5 16 31.5 L24.5 29 C22 27.5 20 24.5 20 21 C20 15 25 10 32 10 Z" fill="#D59254" stroke="#3E2C26" stroke-width="2.8" stroke-linejoin="round" />
+        <circle cx="28" cy="19.5" r="1.9" fill="#3E2C26" />
+        <circle cx="36" cy="19.5" r="1.9" fill="#3E2C26" />
+        <path d="M28.5 23.8 Q32 26.8 35.5 23.8" stroke="#3E2C26" stroke-width="2.1" stroke-linecap="round" />
+        <circle cx="32" cy="34.5" r="2.6" fill="#FF7B89" stroke="#3E2C26" stroke-width="1.6" />
+        <circle cx="32" cy="42.5" r="2.6" fill="#FF7B89" stroke="#3E2C26" stroke-width="1.6" />
+        <path d="M16.5 35.2 Q19.5 37 21.5 34.8" stroke="#FFFDF9" stroke-width="2.2" stroke-linecap="round" />
+        <path d="M42.5 34.8 Q44.5 37 47.5 35.2" stroke="#FFFDF9" stroke-width="2.2" stroke-linecap="round" />
+      </svg>`;
+  }
+  if (treatKey === 'milk') {
+    return `
+      <svg class="desk-treat-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M45 26 C53 26 55 31 54 37 C53 42 49 44 44.5 44" stroke="#3E2C26" stroke-width="3.2" stroke-linecap="round" />
+        <path d="M15 22 L46 22 L44.5 47 C44 52 40 55 30.5 55 C21 55 17 52 16.5 47 Z" fill="#FFF4DE" stroke="#3E2C26" stroke-width="2.8" stroke-linejoin="round" />
+        <ellipse cx="30.5" cy="22" rx="15.5" ry="5" fill="#FFFDF9" stroke="#3E2C26" stroke-width="2.6" />
+        <ellipse cx="30.5" cy="22.3" rx="11.5" ry="2.6" fill="#F9EFE2" />
+        <path d="M30.5 44.5 C26 40.8 23.5 38 23.5 35 C23.5 32.5 25.4 31 27.4 31 C28.9 31 30 31.9 30.5 33 C31 31.9 32.1 31 33.6 31 C35.6 31 37.5 32.5 37.5 35 C37.5 38 35 40.8 30.5 44.5 Z" fill="#FF9EB5" />
+      </svg>`;
+  }
+  if (treatKey === 'ramen') {
+    return `
+      <svg class="desk-treat-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M9 28 C9 44 17 53 32 53 C47 53 55 44 55 28 Z" fill="#FFFBF2" stroke="#3E2C26" stroke-width="2.8" stroke-linejoin="round" />
+        <path d="M11.5 35.5 Q32 39 52.5 35.5" stroke="#E05A5A" stroke-width="3.2" stroke-linecap="round" />
+        <rect x="24" y="52.5" width="16" height="4.5" rx="2" fill="#FFFBF2" stroke="#3E2C26" stroke-width="2.4" />
+        <ellipse cx="32" cy="28" rx="23" ry="6.8" fill="#F6C86E" stroke="#3E2C26" stroke-width="2.6" />
+        <path d="M18 28 Q23 23.5 28 28 Q33 23.5 38 28" stroke="#D99B38" stroke-width="2.2" stroke-linecap="round" />
+        <circle cx="43.5" cy="27.5" r="5.5" fill="#C97B4B" stroke="#3E2C26" stroke-width="2" />
+        <circle cx="34.5" cy="29" r="5" fill="#FFFDF9" stroke="#3E2C26" stroke-width="1.9" />
+        <path d="M34.5 26.8 C36.2 26.8 36.8 29 35.2 30.2 C33.8 31.2 32.2 29.8 33 28.4" stroke="#FF8FA8" stroke-width="1.8" stroke-linecap="round" />
+        <path d="M23 14 L25 27 M27 14 L28 27 M31 15 L31 27" stroke="#F6C86E" stroke-width="2.5" stroke-linecap="round" />
+        <path d="M12 15 L36 18.5" stroke="#8B5A3C" stroke-width="2.6" stroke-linecap="round" />
+        <path d="M12 19 L36 21" stroke="#8B5A3C" stroke-width="2.6" stroke-linecap="round" />
+      </svg>`;
+  }
+  // Default: Strawberry Shortcake slice
+  return `
+    <svg class="desk-treat-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="32" cy="52" rx="23" ry="5.5" fill="#FFFDF9" stroke="#3E2C26" stroke-width="2.4" />
+      <path d="M14 48 L14 31 L48 25 L50 47 L14 48 Z" fill="#FFE8A3" stroke="#3E2C26" stroke-width="2.6" stroke-linejoin="round" />
+      <path d="M14 39 L49 36.5 L49.5 41.5 L14 43.5 Z" fill="#FFFDF9" />
+      <circle cx="24" cy="40.5" r="2.2" fill="#FF7B89" />
+      <circle cx="35" cy="39.5" r="2.2" fill="#FF7B89" />
+      <circle cx="44" cy="39" r="2" fill="#FF7B89" />
+      <path d="M13 31 C13 26 24 21 36 21 C45 21 50 23.5 49 27 C43 29 22 33 13 31 Z" fill="#FFFDF9" stroke="#3E2C26" stroke-width="2.6" stroke-linejoin="round" />
+      <path d="M32 10 C37.5 10 41 15.5 39.5 21 C38 25 26 25 24.5 21 C23 15.5 26.5 10 32 10 Z" fill="#EE4B5E" stroke="#3E2C26" stroke-width="2.4" />
+      <path d="M29 12.5 Q32 14.5 35 12.5" stroke="#6AC46D" stroke-width="2.4" stroke-linecap="round" />
+      <circle cx="29.5" cy="17" r="1.2" fill="#FFFDF9" />
+    </svg>`;
+}
 
 // Perspective mini mechanical keyboard layout (4 compact rows inside SVG viewBox 0 0 256 76)
 const KB_ROWS = [
@@ -214,8 +342,10 @@ export class DeskStage {
     this.cb = callbacks; // { onSpawnBurst, onSay, onSound, onCharChanged }
     this.active = false;
     this.charId = 'chiikawa';
-    this.pose = 'idle'; // idle | typing | sweat | sleep | pet | tea | fish | phone | startled | peek | handoff | offwork
+    this.pose = 'idle'; // idle | focus | typing | sweat | cheer | sleep | pet | eat | tea | fish | phone | startled | peek | handoff | offwork
     this.busySequence = false;
+    this.powerSave = false;
+    this.focusActive = false;
 
     this._keyTimestamps = [];
     this._typedSinceEnter = 0;
@@ -229,6 +359,9 @@ export class DeskStage {
     this._blinkTimer = null;
     this._blinkEndTimer = null;
     this._petTimer = null;
+    this._eatTimer = null;
+    this._activeTreat = 'cake';
+    this._eatStartedAtMs = 0;
     this._seqTimers = new Set();
     this._idlePollInterval = null;
     this._idleChecking = false;
@@ -277,6 +410,8 @@ export class DeskStage {
         <!-- Main Desk Character -->
         <div class="desk-char-wrap" id="desk-char-wrap">
           <img id="desk-char-img" class="desk-char-img" alt="" draggable="false" />
+          <!-- Hand-Drawn Snack Prop Overlay (for desk characters without dedicated eat sprites, e.g. Hachiware) -->
+          <div class="desk-treat-prop hidden" id="desk-treat-prop"></div>
           <!-- Organic Animated Sweat Drops (keeps smooth seated silhouette with zero harsh jump!) -->
           <div class="desk-sweat-fx" id="desk-sweat-fx">
             <svg viewBox="0 0 132 132" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -333,6 +468,7 @@ export class DeskStage {
     this.chairWrap = this.rootEl.querySelector('#desk-chair-wrap');
     this.charWrap = this.rootEl.querySelector('#desk-char-wrap');
     this.charImg = this.rootEl.querySelector('#desk-char-img');
+    this.treatPropEl = this.rootEl.querySelector('#desk-treat-prop');
     this.partnerWrap = this.rootEl.querySelector('#desk-partner-wrap');
     this.partnerImg = this.rootEl.querySelector('#desk-partner-img');
     this.petHandEl = this.rootEl.querySelector('#desk-pet-hand');
@@ -395,9 +531,9 @@ export class DeskStage {
 
   _applyCharacterVisuals() {
     const ch = this._getChar();
-    this.sceneEl.classList.remove('theme-chiikawa', 'theme-hachiware');
+    this.sceneEl.classList.remove('theme-chiikawa', 'theme-hachiware', 'theme-usagi');
     this.sceneEl.classList.add(ch.themeClass);
-    this._setSprite('idle');
+    this._setSprite(this.focusActive ? 'work' : 'idle');
   }
 
   _setSprite(key) {
@@ -451,17 +587,28 @@ export class DeskStage {
   }
 
   _setPoseState(nextPose) {
-    if (this.pose === nextPose && this.sceneEl.classList.contains(`is-${nextPose}`)) {
+    if (
+      nextPose !== 'eat' &&
+      this.pose === nextPose &&
+      this.sceneEl.classList.contains(`is-${nextPose}`)
+    ) {
       return;
+    }
+    if (this.pose === 'eat' && nextPose !== 'eat') {
+      clearTimeout(this._eatTimer);
+      this._eatTimer = null;
     }
     this.pose = nextPose;
     const states = [
       'is-idle',
+      'is-focus',
       'is-typing',
       'is-sweat',
       'is-cheer',
       'is-sleep',
       'is-pet',
+      'is-eat',
+      'is-eat-classic',
       'is-tea',
       'is-fish',
       'is-phone',
@@ -475,23 +622,32 @@ export class DeskStage {
 
     const showPaws =
       nextPose === 'idle' ||
+      nextPose === 'focus' ||
       nextPose === 'typing' ||
       nextPose === 'sweat' ||
       nextPose === 'cheer';
     this.pawsEl.classList.toggle('is-hidden', !showPaws);
     this.zzzEl.classList.toggle('is-active', nextPose === 'sleep');
-    this.steamEl.classList.toggle('is-active', nextPose === 'tea');
+    const isHotEat =
+      nextPose === 'eat' && (this._activeTreat === 'milk' || this._activeTreat === 'ramen');
+    const isHotTea = nextPose === 'tea' && this.charId !== 'usagi';
+    this.steamEl.classList.toggle('is-active', isHotTea || isHotEat);
     this.sweatFxEl?.classList.toggle('is-active', nextPose === 'sweat');
+
+    if (nextPose !== 'eat' && this.treatPropEl) {
+      this.treatPropEl.classList.add('hidden');
+      this.treatPropEl.innerHTML = '';
+    }
 
     if (nextPose !== 'idle') {
       this._clearBlinkTimers();
     }
 
-    // Silhouette-locked facial progression: idle -> work (typing) -> effort (sprint) -> cheer (Enter!)
+    // Silhouette-locked facial progression: idle -> focus/work (typing) -> effort (sprint) -> cheer (Enter!)
     // Zero periodic blink timer in idle so peripheral vision stays 100% distraction-free!
     if (nextPose === 'idle' || nextPose === 'peek') {
       this._setSprite('idle');
-    } else if (nextPose === 'typing') {
+    } else if (nextPose === 'focus' || nextPose === 'typing') {
       this._setSprite('work');
     } else if (nextPose === 'sweat') {
       this._setSprite('effort');
@@ -501,6 +657,23 @@ export class DeskStage {
       this._setSprite('sleep');
     } else if (nextPose === 'pet') {
       this._setSprite('pet');
+    } else if (nextPose === 'eat') {
+      const ch = this._getChar();
+      const dedicatedKey = `eat_${this._activeTreat}`;
+      if (ch.sprites[dedicatedKey]) {
+        this._setSprite(dedicatedKey);
+        this.sceneEl.classList.add('is-eat-classic');
+        if (this.treatPropEl) {
+          this.treatPropEl.classList.add('hidden');
+          this.treatPropEl.innerHTML = '';
+        }
+      } else {
+        this._setSprite('pet');
+        if (this.treatPropEl) {
+          this.treatPropEl.innerHTML = buildTreatPropSvg(this._activeTreat);
+          this.treatPropEl.classList.remove('hidden');
+        }
+      }
     } else if (nextPose === 'tea') {
       this._setSprite('tea');
     } else if (nextPose === 'fish') {
@@ -519,6 +692,81 @@ export class DeskStage {
     this._applyCharacterVisuals();
   }
 
+  _restPose() {
+    if (this.powerSave) return 'sleep';
+    return this.focusActive ? 'focus' : 'idle';
+  }
+
+  /**
+   * 🌙 P0.1: 省电休眠联动工位模式（直接趴桌打盹并暂停后台空闲轮询，零 CPU 占用）
+   */
+  setPowerSave(enabled) {
+    this.powerSave = Boolean(enabled);
+    if (!this.active) return;
+    if (this.powerSave) {
+      clearInterval(this._idlePollInterval);
+      this._idlePollInterval = null;
+      this._clearSeqTimers();
+      clearTimeout(this._typingResetTimer);
+      clearTimeout(this._sweatEndTimer);
+      clearTimeout(this._cheerTimer);
+      clearTimeout(this._petTimer);
+      clearTimeout(this._eatTimer);
+      this.busySequence = false;
+      this.petHandEl.classList.add('hidden');
+      this._setCallout('');
+      this._setPoseState('sleep');
+    } else {
+      this._lastActivityMs = Date.now();
+      this._setCallout('');
+      this._setPoseState(this._restPose());
+      this.triggerGentleBlink(200, 0);
+      this._startIdleMonitor();
+    }
+  }
+
+  /**
+   * 📖 P0.2: 番茄专注钟联动工位模式（专注期间保持认真工作姿态，屏蔽自动摸鱼与偷玩手机）
+   */
+  setFocusActive(active) {
+    this.focusActive = Boolean(active);
+    if (!this.active || this.busySequence || this.powerSave) return;
+    if (this.focusActive) {
+      if (this.pose === 'fish' || this.pose === 'phone' || this.pose === 'tea' || this.pose === 'sleep' || this.pose === 'idle') {
+        this._setCallout('');
+        this._setPoseState('focus');
+      }
+    } else if (this.pose === 'focus') {
+      this._setPoseState('idle');
+    }
+  }
+
+  /**
+   * 🎉 P0.4: 通用开心欢呼联动（专注完成 / 抽签 / 拍板做决定 / 完成今日小事 / 敲键里程碑）
+   */
+  triggerCheer(speech = null, callout = '') {
+    if (!this.active || this.busySequence || this.powerSave) return;
+    this._lastActivityMs = Date.now();
+    this._breakCooldownUntilMs = Date.now() + 18000;
+    clearTimeout(this._cheerTimer);
+    clearTimeout(this._typingResetTimer);
+    this._setPoseState('cheer');
+    if (callout) {
+      this._setCallout(callout, 'is-clap');
+    }
+    if (speech) {
+      this.cb.onSay?.(speech, 2400);
+    }
+    this.cb.onSpawnBurst?.('sparkle', 6, 0, -104);
+    this.cb.onSpawnBurst?.('heart', 4, 0, -96);
+    this._cheerTimer = setTimeout(() => {
+      if (this.pose === 'cheer') {
+        this._setPoseState(this._restPose());
+        if (callout) this._setCallout('');
+      }
+    }, 2400);
+  }
+
   activate(charId = null, playEntrance = true) {
     if (charId && DESK_CHARACTERS[charId]) {
       this.charId = charId;
@@ -529,12 +777,17 @@ export class DeskStage {
     this._syncScale();
     this._applyCharacterVisuals();
     this._lastActivityMs = Date.now();
+    if (this.powerSave) {
+      this._setPoseState('sleep');
+      this._setCallout('');
+      return;
+    }
     this._startIdleMonitor();
 
     if (playEntrance) {
       this.playPeekEntrance();
     } else {
-      this._setPoseState('idle');
+      this._setPoseState(this._restPose());
       this._setCallout('');
     }
   }
@@ -548,7 +801,12 @@ export class DeskStage {
     clearTimeout(this._sweatEndTimer);
     clearTimeout(this._cheerTimer);
     clearTimeout(this._petTimer);
+    clearTimeout(this._eatTimer);
     clearTimeout(this._mouseWiggleTimer);
+    if (this.treatPropEl) {
+      this.treatPropEl.classList.add('hidden');
+      this.treatPropEl.innerHTML = '';
+    }
     clearTimeout(this.pawL?._tapTimer);
     clearTimeout(this.pawR?._tapTimer);
     for (const { el } of this._keyElMap.values()) {
@@ -592,7 +850,7 @@ export class DeskStage {
     this._after(1050, () => {
       this.sceneEl.classList.remove('peek-pop');
       this.busySequence = false;
-      this._setPoseState('idle');
+      this._setPoseState(this._restPose());
     });
 
     this._after(1750, () => {
@@ -604,7 +862,7 @@ export class DeskStage {
    * ⌨️ 实时敲键响应：点亮对应 3D 键帽 + 弹出粉/蓝光投影 + 小手交替敲击 + 高频连击爆汗！
    */
   handleKeyPress(keyLabel = '✦', zone = 'mid') {
-    if (!this.active || this.busySequence) return;
+    if (!this.active || this.busySequence || this.powerSave) return;
     const now = Date.now();
     const wasResting =
       this.pose === 'sleep' ||
@@ -628,14 +886,18 @@ export class DeskStage {
     this._typingBurstCount += 1;
 
     // Track rolling 1.4s sprint speed for brief, cute high-APM effort+sweat burst!
-    // Everyday typing shows the adorable hardworking `work` expression;
-    // pressing Enter after a phrase flashes a proud `cheer` smile!
     this._keyTimestamps.push(now);
     const cutoff = now - 1400;
     while (this._keyTimestamps.length && this._keyTimestamps[0] < cutoff) {
       this._keyTimestamps.shift();
     }
+    const apmNow = Math.round((this._keyTimestamps.length / 1.4) * 60);
+    this.cb.onKeyMetric?.(zone, apmNow);
     const isSprint = this._keyTimestamps.length >= 11;
+
+    if (this.pose === 'eat' && now - this._eatStartedAtMs < 1400) {
+      return;
+    }
 
     if (!wasResting && this.pose !== 'pet') {
       if (isEnterCelebrate && this.pose !== 'sweat') {
@@ -644,7 +906,7 @@ export class DeskStage {
         this._setCallout('');
         this._cheerTimer = setTimeout(() => {
           if (this.pose === 'cheer') {
-            this._setPoseState('idle');
+            this._setPoseState(this._restPose());
           }
         }, 620);
       } else if (isSprint && this.pose !== 'sweat' && now >= this._sweatCooldownUntilMs) {
@@ -656,7 +918,7 @@ export class DeskStage {
         this._sweatEndTimer = setTimeout(() => {
           if (this.pose === 'sweat') {
             const recentlyTyped = Date.now() - this._lastActivityMs < 450;
-            this._setPoseState(recentlyTyped ? 'typing' : 'idle');
+            this._setPoseState(recentlyTyped ? 'typing' : this._restPose());
           }
         }, 1750);
       } else if (this.pose !== 'sweat') {
@@ -700,8 +962,8 @@ export class DeskStage {
       this._typingBurstCount = 0;
       if (this.pose === 'typing' || this.pose === 'sweat') {
         clearTimeout(this._sweatEndTimer);
-        this._setPoseState('idle');
-        if (hadBurst) {
+        this._setPoseState(this._restPose());
+        if (hadBurst && !this.focusActive) {
           this.triggerGentleBlink(180, 4500);
         }
       }
@@ -736,13 +998,14 @@ export class DeskStage {
    * 🖱️ 全局鼠标点击微联动
    */
   handleMouseClick(button = 'left') {
-    if (!this.active || this.busySequence) return;
+    if (!this.active || this.busySequence || this.powerSave) return;
     const wasResting =
       this.pose === 'sleep' ||
       this.pose === 'fish' ||
       this.pose === 'phone' ||
       this.pose === 'tea';
     this._lastActivityMs = Date.now();
+    this.cb.onMouseMetric?.(button);
     if (wasResting) {
       this._wakeUpStartled();
     }
@@ -770,7 +1033,7 @@ export class DeskStage {
     this._breakCooldownUntilMs = Date.now() + 18000;
     this._after(520, () => {
       if (this.pose === 'startled') {
-        this._setPoseState('idle');
+        this._setPoseState(this._restPose());
         this._setCallout('');
       }
     });
@@ -797,9 +1060,50 @@ export class DeskStage {
       this.petHandEl.classList.add('hidden');
       this.petHandEl.classList.remove('is-stroking');
       if (this.pose === 'pet') {
-        this._setPoseState('idle');
+        this._setPoseState(this._restPose());
       }
     }, 2200);
+  }
+
+  /**
+   * 🍰 工位投喂零食动画（吉伊专属手绘进食立绘 / 小八手绘零食道具 + 软萌嚼嚼动效 + 热气蒸汽）
+   */
+  triggerFeedTreat(treatKey = 'cake') {
+    if (!this.active || this.busySequence) return;
+    const key = TREAT_CALLOUTS[treatKey] ? treatKey : 'cake';
+    const now = Date.now();
+    this._lastActivityMs = now;
+    this._eatStartedAtMs = now;
+    this._breakCooldownUntilMs = now + 30000;
+    this._activeTreat = key;
+
+    clearTimeout(this._petTimer);
+    clearTimeout(this._cheerTimer);
+    clearTimeout(this._sweatEndTimer);
+    clearTimeout(this._typingResetTimer);
+    clearTimeout(this._eatTimer);
+    this.petHandEl.classList.add('hidden');
+    this.petHandEl.classList.remove('is-stroking');
+
+    this._setPoseState('eat');
+    this._setCallout(TREAT_CALLOUTS[key], 'is-eat');
+
+    const ch = this._getChar();
+    const speech = ch.treatSpeech?.[key] || '嚼嚼…好吃♪';
+    this.cb.onSay?.(speech, 2400);
+    this.cb.onSpawnBurst?.('heart', 4, 0, -106);
+    this.cb.onSound?.('munch');
+
+    this._eatTimer = setTimeout(() => {
+      this._eatTimer = null;
+      if (this.pose === 'eat') {
+        this._setPoseState(this._restPose());
+        this._setCallout('');
+        if (!this.focusActive) {
+          this.triggerGentleBlink(220, 0);
+        }
+      }
+    }, 5800);
   }
 
   /**
@@ -817,7 +1121,7 @@ export class DeskStage {
     this._breakCooldownUntilMs = Date.now() + 35000;
     this._after(6500, () => {
       if (this.pose === 'tea') {
-        this._setPoseState('idle');
+        this._setPoseState(this._restPose());
         this._setCallout('');
       }
     });
@@ -864,9 +1168,9 @@ export class DeskStage {
   }
 
   /**
-   * 🤝 4.4s 吉伊 ↔ 小八 击掌交接换班完整动画（专属粉/蓝转椅与键盘无缝切换！）
+   * 🤝 4.4s 吉伊 ↔ 小八 ↔ 乌萨奇 击掌交接换班完整动画（专属粉/蓝/奶油黄转椅与键盘无缝切换！）
    */
-  triggerShiftHandoff() {
+  triggerShiftHandoff(targetCharId = null) {
     if (!this.active || this.busySequence) return;
     this._clearSeqTimers();
     this.busySequence = true;
@@ -875,7 +1179,9 @@ export class DeskStage {
     this.petHandEl.classList.add('hidden');
 
     const prevChar = this._getChar();
-    const nextId = this.charId === 'chiikawa' ? 'hachiware' : 'chiikawa';
+    let nextId = targetCharId && DESK_CHARACTERS[targetCharId] && targetCharId !== this.charId
+      ? targetCharId
+      : DESK_CHAR_ORDER[(DESK_CHAR_ORDER.indexOf(this.charId) + 1) % DESK_CHAR_ORDER.length];
     const nextChar = DESK_CHARACTERS[nextId];
 
     // Prepare incoming partner sprite on the left
@@ -932,7 +1238,7 @@ export class DeskStage {
     this._after(4100, () => {
       this.sceneEl.classList.remove('ho-settle');
       this.busySequence = false;
-      this._setPoseState('idle');
+      this._setPoseState(this._restPose());
     });
   }
 
@@ -975,14 +1281,14 @@ export class DeskStage {
   _startIdleMonitor() {
     clearInterval(this._idlePollInterval);
     this._idlePollInterval = setInterval(async () => {
-      if (!this.active || this.busySequence || this._idleChecking || document.hidden) return;
+      if (!this.active || this.busySequence || this.powerSave || this._idleChecking || document.hidden) return;
       this._idleChecking = true;
       try {
         const now = Date.now();
         let idleMs = now - this._lastActivityMs;
         if (this.cb.getOsIdleSecs) {
           const osIdleSec = await this.cb.getOsIdleSecs();
-          if (!this.active || this.busySequence) return;
+          if (!this.active || this.busySequence || this.powerSave) return;
           // If user moved mouse/typed globally even without Input Monitoring permission, sync!
           if (osIdleSec < 2.2) {
             if (
@@ -1000,6 +1306,9 @@ export class DeskStage {
             idleMs = Math.max(idleMs, osIdleSec * 1000);
           }
         }
+
+        // During Pomodoro Focus, keep desk buddy focused (no automatic slacking, phone, or dozing!)
+        if (this.focusActive) return;
 
         const hour = new Date().getHours();
         const isLateNight = hour >= 23 || hour < 6;

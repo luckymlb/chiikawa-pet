@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Chiikawa 桌宠 · 原皮吉伊</title>
+    <title>Chiikawa 桌宠 · 吉伊</title>
   </head>
   <body>
     <div id="pet-stage" class="pet-stage">
@@ -43,6 +43,11 @@
               <div class="diary-stat"><span class="ds-val" id="ds-pets">0</span><span class="ds-lbl">摸头次数</span></div>
               <div class="diary-stat"><span class="ds-val" id="ds-treats">0</span><span class="ds-lbl">投喂零食</span></div>
               <div class="diary-stat"><span class="ds-val" id="ds-work">0/0</span><span class="ds-lbl">专注/拔草</span></div>
+            </div>
+            <div class="diary-worker-bar" id="diary-worker-bar" title="今日工位打工战报">
+              <span>⌨️ <b id="ds-keys">0</b></span>
+              <span>🖱️ <b id="ds-clicks">0</b></span>
+              <span>⚡ <b id="ds-apm">0</b> APM</span>
             </div>
             <div class="diary-badges" id="diary-badges"></div>
             <div class="diary-badge-hint" id="diary-badge-hint">轻点或悬停徽章查看解锁进度</div>
@@ -197,12 +202,12 @@
               <button class="pop-chip" data-pose="sleep" type="button">😴打盹</button>
             </div>
           </div>
-          <!-- Desk Worker Mode Actions (Chiikawa ↔ Hachiware!) -->
+          <!-- Desk Worker Mode Actions (Chiikawa ↔ Hachiware ↔ Usagi!) -->
           <div id="play-desk-section" class="hidden">
             <div class="pop-grid">
-              <button class="pop-item is-highlight" data-desk="handoff" type="button">🤝<span>吉伊↔小八</span></button>
+              <button class="pop-item is-highlight" data-desk="handoff" type="button">🤝<span>换班(3只)</span></button>
               <button class="pop-item" data-desk="fish" type="button">🐟<span>转椅摸鱼</span></button>
-              <button class="pop-item" data-desk="tea" type="button">☕<span>喝茶/奶茶</span></button>
+              <button class="pop-item" data-desk="tea" type="button">☕<span>茶歇/布丁</span></button>
               <button class="pop-item" data-desk="phone" type="button">📱<span>偷玩手机</span></button>
             </div>
             <div class="pop-pose-row is-4col">
@@ -255,7 +260,7 @@
         <div id="prefs-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="快捷开关">
           <div class="pop-label-row">
             <span class="pop-label">⚙️ 快捷开关</span>
-            <button id="btn-pref-version" class="pop-ver-btn" type="button" title="查看新版功能亮点">v1.2.1 ✨</button>
+            <button id="btn-pref-version" class="pop-ver-btn" type="button" title="查看新版功能亮点">v1.3.0 ✨</button>
           </div>
           <div class="pop-grid">
             <button id="btn-pref-roam" class="pop-item is-on" type="button">
@@ -272,14 +277,32 @@
             </button>
           </div>
           <div class="pop-divider"></div>
-          <button id="btn-pref-size" class="pop-toggle-row" type="button">
-            <span>📐 宠物大小</span>
-            <span id="badge-pref-size" class="pop-pill">经典 (中)</span>
-          </button>
-          <button id="btn-pref-lang" class="pop-toggle-row" type="button" style="margin-top: 4px">
-            <span>🌐 界面语言</span>
-            <span id="badge-pref-lang" class="pop-pill">简体中文</span>
-          </button>
+          <div class="prefs-mini-grid">
+            <button id="btn-pref-size" class="pop-toggle-row" type="button">
+              <span>📐 大小</span>
+              <span id="badge-pref-size" class="pop-pill">经典</span>
+            </button>
+            <button id="btn-pref-opacity" class="pop-toggle-row" type="button">
+              <span>🎨 透明</span>
+              <span id="badge-pref-opacity" class="pop-pill">100%</span>
+            </button>
+            <button id="btn-pref-keysound" class="pop-toggle-row" type="button">
+              <span>🎵 敲键</span>
+              <span id="badge-pref-keysound" class="pop-pill">关</span>
+            </button>
+            <button id="btn-pref-lock" class="pop-toggle-row" type="button">
+              <span>🔒 穿透</span>
+              <span id="badge-pref-lock" class="pop-pill">关</span>
+            </button>
+            <button id="btn-pref-lang" class="pop-toggle-row" type="button">
+              <span>🌐 语言</span>
+              <span id="badge-pref-lang" class="pop-pill">简体</span>
+            </button>
+            <button id="btn-pref-update" class="pop-toggle-row" type="button">
+              <span>🆕 更新</span>
+              <span id="badge-pref-update" class="pop-pill">v1.3.0</span>
+            </button>
+          </div>
           <button id="btn-pref-input-perm" class="pop-toggle-row hidden" type="button" style="margin-top: 4px">
             <span>⌨️ 全局敲键同步</span>
             <span id="badge-pref-input-perm" class="pop-pill">去授权</span>

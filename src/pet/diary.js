@@ -5,6 +5,108 @@
 
 const DIARY_KEY = 'chiikawa-companion-diary-v1';
 const TODOS_KEY = 'chiikawa-daily-todos-v1';
+const WORKER_STATS_KEY = 'chiikawa-worker-stats-v1';
+const KEY_MILESTONES = [1000, 5000, 10000];
+
+let _workerCache = null;
+let _workerFlushTimer = null;
+
+function loadRawWorkerStats() {
+  const today = todayDateStr();
+  if (_workerCache && _workerCache.date === today) {
+    return _workerCache;
+  }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(WORKER_STATS_KEY) || '{}');
+    const sameDay = parsed.date === today;
+    _workerCache = {
+      date: today,
+      todayKeys: sameDay ? Number(parsed.todayKeys) || 0 : 0,
+      todayClicks: sameDay ? Number(parsed.todayClicks) || 0 : 0,
+      peakApm: sameDay ? Number(parsed.peakApm) || 0 : 0,
+      totalKeys: Number(parsed.totalKeys) || 0,
+      totalClicks: Number(parsed.totalClicks) || 0,
+      celebratedToday: sameDay && Array.isArray(parsed.celebratedToday) ? parsed.celebratedToday : [],
+    };
+  } catch {
+    _workerCache = {
+      date: today,
+      todayKeys: 0,
+      todayClicks: 0,
+      peakApm: 0,
+      totalKeys: 0,
+      totalClicks: 0,
+      celebratedToday: [],
+    };
+  }
+  return _workerCache;
+}
+
+export function flushWorkerStats() {
+  clearTimeout(_workerFlushTimer);
+  _workerFlushTimer = null;
+  if (!_workerCache) return;
+  try {
+    localStorage.setItem(WORKER_STATS_KEY, JSON.stringify(_workerCache));
+  } catch {
+    // ignore
+  }
+}
+
+function scheduleWorkerFlush() {
+  if (_workerFlushTimer) return;
+  _workerFlushTimer = setTimeout(flushWorkerStats, 2500);
+}
+
+/**
+ * Records a live keystroke with batched localStorage persistence (zero typing jank!).
+ * Returns { hitMilestone, unlockedTyperBadge } if a milestone or badge just triggered!
+ */
+export function recordWorkerKey(apmNow = 0) {
+  const s = loadRawWorkerStats();
+  const prevTotal = s.totalKeys;
+  s.todayKeys += 1;
+  s.totalKeys += 1;
+  if (apmNow > s.peakApm) {
+    s.peakApm = apmNow;
+  }
+
+  let hitMilestone = null;
+  for (const m of KEY_MILESTONES) {
+    if (s.todayKeys >= m && !s.celebratedToday.includes(m)) {
+      s.celebratedToday.push(m);
+      hitMilestone = m;
+      break;
+    }
+  }
+
+  const unlockedTyperBadge = prevTotal < 1000 && s.totalKeys >= 1000;
+  if (hitMilestone || unlockedTyperBadge) {
+    flushWorkerStats();
+  } else {
+    scheduleWorkerFlush();
+  }
+  return { hitMilestone, unlockedTyperBadge, todayKeys: s.todayKeys, totalKeys: s.totalKeys };
+}
+
+export function recordWorkerClick() {
+  const s = loadRawWorkerStats();
+  s.todayClicks += 1;
+  s.totalClicks += 1;
+  scheduleWorkerFlush();
+}
+
+export function getWorkerStats() {
+  flushWorkerStats();
+  const s = loadRawWorkerStats();
+  return {
+    todayKeys: s.todayKeys,
+    todayClicks: s.todayClicks,
+    peakApm: s.peakApm,
+    totalKeys: s.totalKeys,
+    totalClicks: s.totalClicks,
+  };
+}
 
 export function todayDateStr() {
   const d = new Date();
@@ -95,6 +197,15 @@ function buildBadges(d) {
       unlocked: d.luckyClovers >= 1,
       progress: d.luckyClovers >= 1 ? `已解锁 ✓ · 拔到 ${d.luckyClovers} 棵稀有草` : '拔草时偶遇闪光四叶草解锁',
     },
+    {
+      id: 'typer',
+      label: '⌨️ 键盘冒烟打工人',
+      unlocked: (d.totalKeys || 0) >= 1000,
+      progress:
+        (d.totalKeys || 0) >= 1000
+          ? `已解锁 ✓ · 累计敲键 ${d.totalKeys} 次`
+          : `工位敲键进度 ${d.totalKeys || 0}/1000（还差 ${Math.max(0, 1000 - (d.totalKeys || 0))} 次）`,
+    },
   ];
 }
 
@@ -127,8 +238,10 @@ export function recordDiaryEvent(field, amount = 1) {
 
 export function getDiarySummary() {
   const d = touchDiaryToday();
+  const ws = getWorkerStats();
+  const enriched = { ...d, totalKeys: ws.totalKeys };
   const days = Math.max(1, d.activeDates.length);
-  const badges = buildBadges(d);
+  const badges = buildBadges(enriched);
 
   const unlockedCount = badges.filter((b) => b.unlocked).length;
   const bestFriend = unlockedCount >= 5;
@@ -145,6 +258,10 @@ export function getDiarySummary() {
     fortunes: d.fortunes,
     todosDone: d.todosDone,
     luckyClovers: d.luckyClovers,
+    todayKeys: ws.todayKeys,
+    todayClicks: ws.todayClicks,
+    peakApm: ws.peakApm,
+    totalKeys: ws.totalKeys,
     topTitle,
     badges,
   };
