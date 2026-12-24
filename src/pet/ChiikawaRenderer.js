@@ -14,6 +14,10 @@ import eatRamenUrl from '../assets/sprites/classic/eat_ramen.png';
 import pochetteUrl from '../assets/sprites/classic/pochette.png';
 import cameoHachiwareUrl from '../assets/sprites/classic/cameo_hachiware.png';
 import cameoUsagiUrl from '../assets/sprites/classic/cameo_usagi.png';
+import {
+  XMAS_SPRITES,
+  getXmasRoamSpriteOverride,
+} from './christmas.js';
 
 /**
  * Zero-Leak Hybrid DOM + CSS + On-Demand Canvas Chiikawa Renderer.
@@ -34,7 +38,7 @@ const INK = '#3E2C26';
 export const SKINS = [
   {
     id: 'classic',
-    name: '经典原皮吉伊',
+    name: '经典吉伊',
     sprites: {
       idle: idleUrl,
       blink: blinkUrl,
@@ -67,6 +71,8 @@ export class ChiikawaRenderer {
       document.getElementById('pet-sprite-b'),
     ];
     this.zzzEl = document.getElementById('pet-zzz');
+    this.xmasAccEl = document.getElementById('pet-xmas-acc');
+    this._activeXmasKey = '';
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = 220;
@@ -91,6 +97,9 @@ export class ChiikawaRenderer {
     this._cameoUrls = {
       hachiware: cameoHachiwareUrl,
       usagi: cameoUsagiUrl,
+      xmas_hachiware: XMAS_SPRITES.hachiware_santa_idle,
+      xmas_usagi: XMAS_SPRITES.usagi_floppy_idle,
+      xmas_trio: XMAS_SPRITES.trio,
     };
     this.cameos = {};
 
@@ -167,6 +176,7 @@ export class ChiikawaRenderer {
     if (this.visualEl) {
       this.visualEl.style.setProperty('--pet-scale', scale.toFixed(4));
       this.visualEl.style.setProperty('--ground-y', `${groundY.toFixed(2)}px`);
+      this.visualEl.parentElement?.style.setProperty('--pet-scale', scale.toFixed(4));
     }
 
     if (this._canvasAllocated) {
@@ -304,23 +314,63 @@ export class ChiikawaRenderer {
   _syncDomSprite(state) {
     const skin = SKINS[state.skinIndex] || SKINS[0];
     const spriteKey = this._pickSpriteKey(state);
-    const nextUrl = skin.sprites[spriteKey] || skin.sprites.idle;
+    const xmasOverride = state.christmasMode
+      ? getXmasRoamSpriteOverride(
+          state.xmasRoamTheme,
+          state.mode,
+          state.treat,
+          state.isBlinking
+        )
+      : null;
+    const nextUrl = xmasOverride || skin.sprites[spriteKey] || skin.sprites.idle;
+    const effectiveKey = xmasOverride
+      ? `xmas:${state.xmasRoamTheme || 'globe'}:${state.mode}:${state.treat}:${state.isBlinking ? 1 : 0}`
+      : spriteKey;
     const shouldFlip =
-      (spriteKey === 'walk' || spriteKey === 'walk2' || spriteKey === 'brave') &&
+      (spriteKey === 'walk' || spriteKey === 'walk2' || (!xmasOverride && spriteKey === 'brave')) &&
       state.facing > 0;
+
+    // When Christmas mode is ON and a special expressive pose (cry / ramen / cake / milk)
+    // uses the base sprite, perch our authentic watercolor drooping Santa hat on Chiikawa's head!
+    if (this.xmasAccEl) {
+      const showHatOverlay = Boolean(state.christmasMode) && !xmasOverride;
+      this.xmasAccEl.classList.toggle('hidden', !showHatOverlay);
+      if (showHatOverlay) {
+        if (!this.xmasAccEl.dataset.ready) {
+          this.xmasAccEl.dataset.ready = '1';
+          this.xmasAccEl.innerHTML = `<img class="xmas-hat-overlay-img" src="${XMAS_SPRITES.santa_hat}" alt="" draggable="false" />`;
+        }
+        this.xmasAccEl.classList.toggle('is-cry-pose', spriteKey === 'cry');
+        this.xmasAccEl.classList.toggle('is-eat-pose', spriteKey.startsWith('eat'));
+        this.xmasAccEl.classList.toggle('is-flipped', shouldFlip);
+      }
+    }
+
+    // Hide solo pet briefly when centered Christmas Trio Celebration is active;
+    // toggle walking class on parent so stationary snowy props fade smoothly during desktop stroll!
+    if (this.visualEl) {
+      this.visualEl.classList.toggle('is-trio-celebrating', state.cameo?.who === 'xmas_trio');
+      this.visualEl.parentElement?.classList.toggle('is-roam-walking', state.mode === 'walk');
+    }
 
     const currSlot = this.spriteSlots[this._activeSlot];
     const nextSlot = this.spriteSlots[1 - this._activeSlot];
     if (!currSlot || !nextSlot) return;
 
-    const keyChanged = spriteKey !== this._activeSpriteKey || skin.id !== this._activeSkinId;
+    const keyChanged = effectiveKey !== this._activeSpriteKey || skin.id !== this._activeSkinId;
     if (keyChanged) {
+      const isXmasBlinkSwap =
+        Boolean(xmasOverride) &&
+        this._activeSpriteKey.startsWith('xmas:') &&
+        effectiveKey.slice(0, -1) === this._activeSpriteKey.slice(0, -1);
       const isRapidPair =
-        skin.id === this._activeSkinId &&
-        ((spriteKey === 'blink' && this._activeSpriteKey === 'idle') ||
-          (spriteKey === 'idle' && this._activeSpriteKey === 'blink') ||
-          (spriteKey === 'walk' && this._activeSpriteKey === 'walk2') ||
-          (spriteKey === 'walk2' && this._activeSpriteKey === 'walk'));
+        isXmasBlinkSwap ||
+        (!xmasOverride &&
+          skin.id === this._activeSkinId &&
+          ((effectiveKey === 'blink' && this._activeSpriteKey === 'idle') ||
+            (effectiveKey === 'idle' && this._activeSpriteKey === 'blink') ||
+            (effectiveKey === 'walk' && this._activeSpriteKey === 'walk2') ||
+            (effectiveKey === 'walk2' && this._activeSpriteKey === 'walk')));
 
       if (isRapidPair) {
         currSlot.style.transition = 'none';
@@ -350,7 +400,7 @@ export class ChiikawaRenderer {
       }
 
       this._activeSkinId = skin.id;
-      this._activeSpriteKey = spriteKey;
+      this._activeSpriteKey = effectiveKey;
       this._activeFlipped = shouldFlip;
     } else if (shouldFlip !== this._activeFlipped) {
       currSlot.classList.toggle('is-flipped', shouldFlip);
@@ -585,12 +635,12 @@ export class ChiikawaRenderer {
       ctx.restore();
     }
 
-    // Ground-anchored FX: Visiting Friend Cameo (Hachiware 📸 / Usagi 🍮)
+    // Ground-anchored FX: Visiting Friend Cameo (Hachiware 📸 / Usagi 🍮 — wears Santa hat in Xmas Mode!)
     if (state.cameo) {
       ctx.save();
       ctx.translate(cx, groundY);
       ctx.scale(scale, scale);
-      this._drawCameo(ctx, state.cameo, t);
+      this._drawCameo(ctx, state.cameo, t, Boolean(state.christmasMode));
       ctx.restore();
     }
 
@@ -715,13 +765,17 @@ export class ChiikawaRenderer {
     ctx.restore();
   }
 
-  _drawCameo(ctx, cameo, t) {
-    let img = this.cameos[cameo.who];
-    if (!img && this._cameoUrls[cameo.who]) {
+  _drawCameo(ctx, cameo, t, isXmas = false) {
+    const assetKey =
+      isXmas && (cameo.who === 'hachiware' || cameo.who === 'usagi')
+        ? `xmas_${cameo.who}`
+        : cameo.who;
+    let img = this.cameos[assetKey];
+    if (!img && this._cameoUrls[assetKey]) {
       img = new Image();
       img.decoding = 'async';
-      img.src = this._cameoUrls[cameo.who];
-      this.cameos[cameo.who] = img;
+      img.src = this._cameoUrls[assetKey];
+      this.cameos[assetKey] = img;
     }
     if (!img || !img.complete || img.naturalWidth <= 0) return;
 
@@ -730,6 +784,29 @@ export class ChiikawaRenderer {
     const exitP = Math.max(0, Math.min(1, (duration - elapsed) / 0.55));
     const presence = Math.min(enterP, exitP);
     const eased = presence * presence * (3 - 2 * presence);
+
+    if (who === 'xmas_trio') {
+      const bounce = Math.abs(Math.sin(t * 4.2)) * 3.5;
+      const drawW = 204;
+      const drawH = Math.round((drawW * 320) / 440);
+      ctx.save();
+      ctx.globalAlpha = eased * 0.92;
+      ctx.fillStyle = 'rgba(62, 44, 38, 0.13)';
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 74, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, eased * 1.15);
+      ctx.translate(0, -bounce + (1 - eased) * 14);
+      ctx.scale(0.92 + 0.08 * eased, 0.92 + 0.08 * eased);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, -drawW / 2, -drawH + 6, drawW, drawH);
+      ctx.restore();
+      return;
+    }
 
     const restX = 48;
     const offX = 128;

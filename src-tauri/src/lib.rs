@@ -55,7 +55,7 @@ const DESK_SIZE_PRESETS: [SizePreset; 3] = [
 ];
 
 const PANEL_LOGICAL_W: u32 = 236;
-const PANEL_LOGICAL_H: u32 = 294;
+const PANEL_LOGICAL_H: u32 = 316;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -75,6 +75,10 @@ struct PetConfig {
     desk_mode: bool,
     desk_char: String, // "chiikawa" | "hachiware" | "usagi"
     lang: String,      // "zh-CN" | "zh-TW"
+    christmas_mode: bool,
+    xmas_roam_theme: String, // "globe" | "snowy"
+    xmas_desk_theme: String, // "garland" (flagship Christmas Desk set)
+    xmas_ambient_overlay: bool,
 }
 
 impl Default for PetConfig {
@@ -95,6 +99,10 @@ impl Default for PetConfig {
             desk_mode: false,
             desk_char: "chiikawa".to_string(),
             lang: String::new(),
+            christmas_mode: false,
+            xmas_roam_theme: "snowy".to_string(),
+            xmas_desk_theme: "garland".to_string(),
+            xmas_ambient_overlay: false,
         }
     }
 }
@@ -128,6 +136,10 @@ struct StatePatch {
     desk_mode: Option<bool>,
     desk_char: Option<String>,
     lang: Option<String>,
+    christmas_mode: Option<bool>,
+    xmas_roam_theme: Option<String>,
+    xmas_desk_theme: Option<String>,
+    xmas_ambient_overlay: Option<bool>,
 }
 
 struct SharedMotion {
@@ -138,6 +150,7 @@ struct SharedMotion {
     walk_active: AtomicBool,
     walk_dir: AtomicI32, // -1 left, +1 right
     power_save: AtomicBool,
+    christmas_mode: AtomicBool,
     desk_active: Arc<AtomicBool>,
     is_lifted: AtomicBool,
     lift_moved: AtomicBool,
@@ -431,19 +444,19 @@ fn maybe_magnetic_snap_bottom(app: &AppHandle) -> bool {
 }
 
 struct MenuChecks {
-    desk: CheckMenuItem<tauri::Wry>,
-    roam: CheckMenuItem<tauri::Wry>,
-    sound: CheckMenuItem<tauri::Wry>,
-    key_sound: CheckMenuItem<tauri::Wry>,
-    power: CheckMenuItem<tauri::Wry>,
-    water: CheckMenuItem<tauri::Wry>,
-    offwork: MenuItem<tauri::Wry>,
-    size_small: CheckMenuItem<tauri::Wry>,
-    size_medium: CheckMenuItem<tauri::Wry>,
-    size_large: CheckMenuItem<tauri::Wry>,
-    pin: CheckMenuItem<tauri::Wry>,
-    lock: CheckMenuItem<tauri::Wry>,
-    autostart: CheckMenuItem<tauri::Wry>,
+    desk: Option<CheckMenuItem<tauri::Wry>>,
+    roam: Option<CheckMenuItem<tauri::Wry>>,
+    sound: Option<CheckMenuItem<tauri::Wry>>,
+    key_sound: Option<CheckMenuItem<tauri::Wry>>,
+    power: Option<CheckMenuItem<tauri::Wry>>,
+    water: Option<CheckMenuItem<tauri::Wry>>,
+    offwork: Option<MenuItem<tauri::Wry>>,
+    size_small: Option<CheckMenuItem<tauri::Wry>>,
+    size_medium: Option<CheckMenuItem<tauri::Wry>>,
+    size_large: Option<CheckMenuItem<tauri::Wry>>,
+    pin: Option<CheckMenuItem<tauri::Wry>>,
+    lock: Option<CheckMenuItem<tauri::Wry>>,
+    autostart: Option<CheckMenuItem<tauri::Wry>>,
 }
 
 fn tr(lang: &str, text: &str) -> String {
@@ -452,6 +465,7 @@ fn tr(lang: &str, text: &str) -> String {
     }
     let s = text
         .replace("郎拉面", "郎拉麵")
+        .replace("热拉面", "熱拉麵")
         .replace("姜饼人", "薑餅人")
         .replace("倒计时", "倒數計時")
         .replace("设置", "設定")
@@ -476,6 +490,13 @@ fn tr(lang: &str, text: &str) -> String {
             '风' => '風', '饼' => '餅', '鱼' => '魚', '电' => '電', '则' => '則',
             '后' => '後', '里' => '裡', '姜' => '薑', '松' => '鬆',
             '于' => '於', '隐' => '隱', '显' => '顯', '轴' => '軸',
+            '圣' => '聖', '诞' => '誕', '围' => '圍', '装' => '裝',
+            '袜' => '襪', '铃' => '鈴', '铛' => '鐺', '树' => '樹',
+            '礼' => '禮', '灯' => '燈', '飘' => '飄', '庆' => '慶',
+            '辑' => '輯', '纯' => '純', '净' => '淨', '点' => '點',
+            '节' => '節', '岁' => '歲', '乐' => '樂', '惊' => '驚',
+            '边' => '邊', '简' => '簡', '体' => '體', '个' => '個',
+            '这' => '這', '无' => '無', '满' => '滿', '归' => '歸',
             _ => c,
         })
         .collect()
@@ -491,19 +512,19 @@ fn rebuild_tray_menu(app: &AppHandle) {
         if let Ok((menu, checks)) = build_pet_menu(&app_main, &cfg, true) {
             {
                 let st = app_main.state::<AppState>();
-                if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
-                if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
-                if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
-                if let Ok(mut g) = st.key_sound_item.lock() { *g = Some(checks.key_sound); };
-                if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
-                if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
-                if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
-                if let Ok(mut g) = st.size_small_item.lock() { *g = Some(checks.size_small); };
-                if let Ok(mut g) = st.size_medium_item.lock() { *g = Some(checks.size_medium); };
-                if let Ok(mut g) = st.size_large_item.lock() { *g = Some(checks.size_large); };
-                if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
-                if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
-                if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };
+                if let Ok(mut g) = st.desk_item.lock() { *g = checks.desk; };
+                if let Ok(mut g) = st.roam_item.lock() { *g = checks.roam; };
+                if let Ok(mut g) = st.sound_item.lock() { *g = checks.sound; };
+                if let Ok(mut g) = st.key_sound_item.lock() { *g = checks.key_sound; };
+                if let Ok(mut g) = st.power_item.lock() { *g = checks.power; };
+                if let Ok(mut g) = st.water_item.lock() { *g = checks.water; };
+                if let Ok(mut g) = st.offwork_item.lock() { *g = checks.offwork; };
+                if let Ok(mut g) = st.size_small_item.lock() { *g = checks.size_small; };
+                if let Ok(mut g) = st.size_medium_item.lock() { *g = checks.size_medium; };
+                if let Ok(mut g) = st.size_large_item.lock() { *g = checks.size_large; };
+                if let Ok(mut g) = st.pin_item.lock() { *g = checks.pin; };
+                if let Ok(mut g) = st.lock_item.lock() { *g = checks.lock; };
+                if let Ok(mut g) = st.autostart_item.lock() { *g = checks.autostart; };
             }
             if let Some(tray) = app_main.tray_by_id("chiikawa-tray") {
                 let _ = tray.set_menu(Some(menu));
@@ -514,6 +535,9 @@ fn rebuild_tray_menu(app: &AppHandle) {
 }
 
 /// Shared native menu builder for System Tray & Right-Click Context Menu.
+/// When `cfg.christmas_mode` is ON, builds the ultra-clean Pure Christmas Special Edition menu
+/// with zero everyday tool clutter; when OFF, builds the full everyday menu with a 1-click
+/// entry into Christmas Special Mode.
 fn build_pet_menu(
     app: &AppHandle,
     cfg: &PetConfig,
@@ -522,6 +546,262 @@ fn build_pet_menu(
     let lang = cfg.lang.as_str();
     let l = |s: &str| tr(lang, s);
     let version_str = env!("CARGO_PKG_VERSION");
+
+    // Shared Size, Opacity & Boss-Hide items used by both modes
+    let size_s = CheckMenuItem::with_id(
+        app,
+        "size_small",
+        l("迷你 (170px)"),
+        true,
+        cfg.size_key == "small",
+        None::<&str>,
+    )?;
+    let size_m = CheckMenuItem::with_id(
+        app,
+        "size_medium",
+        l("经典 (220px)"),
+        true,
+        cfg.size_key != "small" && cfg.size_key != "large",
+        None::<&str>,
+    )?;
+    let size_l = CheckMenuItem::with_id(
+        app,
+        "size_large",
+        l("大号 (280px)"),
+        true,
+        cfg.size_key == "large",
+        None::<&str>,
+    )?;
+    let size_sub = Submenu::with_items(app, l("📐 宠物大小"), true, &[&size_s, &size_m, &size_l])?;
+
+    let op_100 = CheckMenuItem::with_id(
+        app,
+        "opacity_100",
+        l("100% 不透明"),
+        true,
+        cfg.opacity_level != "80" && cfg.opacity_level != "60",
+        None::<&str>,
+    )?;
+    let op_80 = CheckMenuItem::with_id(
+        app,
+        "opacity_80",
+        l("80% 轻透"),
+        true,
+        cfg.opacity_level == "80",
+        None::<&str>,
+    )?;
+    let op_60 = CheckMenuItem::with_id(
+        app,
+        "opacity_60",
+        l("60% 柔和半透"),
+        true,
+        cfg.opacity_level == "60",
+        None::<&str>,
+    )?;
+    let opacity_sub = Submenu::with_items(app, l("🎨 透明度"), true, &[&op_100, &op_80, &op_60])?;
+
+    let is_boss_hidden = app
+        .try_state::<AppState>()
+        .map(|s| s.motion.boss_hidden.load(Ordering::Relaxed))
+        .unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    let boss_shortcut_hint = "⇧⌘H";
+    #[cfg(not(target_os = "macos"))]
+    let boss_shortcut_hint = "Ctrl+Shift+H";
+    let boss_label = if is_boss_hidden {
+        l(&format!("👁️ 显示桌宠 ({})", boss_shortcut_hint))
+    } else {
+        l(&format!("🙈 老板键隐藏 ({})", boss_shortcut_hint))
+    };
+    let boss_hide_item = MenuItem::with_id(app, "boss_hide", boss_label, true, None::<&str>)?;
+
+    let lock_item = CheckMenuItem::with_id(
+        app,
+        "lock",
+        l("🔒 穿透锁定"),
+        true,
+        cfg.click_through_locked,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(app, "quit", l("退出吉伊桌宠"), true, None::<&str>)?;
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // PURE CHRISTMAS SPECIAL EDITION MENU (Zero Everyday Clutter!)
+    // ═══════════════════════════════════════════════════════════════════════
+    if cfg.christmas_mode {
+        let title_item = MenuItem::with_id(
+            app,
+            "title",
+            l(&format!("🎄 吉伊桌宠 · 圣诞特辑 v{}", version_str)),
+            false,
+            None::<&str>,
+        )?;
+        let sep_top = PredefinedMenuItem::separator(app)?;
+        let desk_item = CheckMenuItem::with_id(
+            app,
+            "desk_mode",
+            l("🎀 圣诞工位模式"),
+            true,
+            cfg.desk_mode,
+            None::<&str>,
+        )?;
+        let handoff_item = MenuItem::with_id(
+            app,
+            "desk_handoff",
+            l("🤝 圣诞换班（吉伊 / 小八 / 乌萨奇）"),
+            true,
+            None::<&str>,
+        )?;
+        let xrt = cfg.xmas_roam_theme.as_str();
+        let xmas_r_snowy = CheckMenuItem::with_id(
+            app,
+            "xmas_roam_snowy",
+            l("❄️ 雪地圣诞派对"),
+            true,
+            xrt != "globe",
+            None::<&str>,
+        )?;
+        let xmas_r_globe = CheckMenuItem::with_id(
+            app,
+            "xmas_roam_globe",
+            l("🔮 梦幻圣诞水晶球"),
+            true,
+            xrt == "globe",
+            None::<&str>,
+        )?;
+        let xmas_ambient_item = CheckMenuItem::with_id(
+            app,
+            "xmas_ambient",
+            l("✨ 全屏松枝花环与飘雪"),
+            true,
+            cfg.xmas_ambient_overlay,
+            None::<&str>,
+        )?;
+        let sep_mid1 = PredefinedMenuItem::separator(app)?;
+
+        let feed_ginger = MenuItem::with_id(app, "feed_gingerbread", l("🍪 糖霜姜饼人"), true, None::<&str>)?;
+        let feed_milk = MenuItem::with_id(app, "feed_milk", l("☕ 棉花糖热可可"), true, None::<&str>)?;
+        let feed_cake = MenuItem::with_id(app, "feed_cake", l("🍰 圣诞草莓糕"), true, None::<&str>)?;
+        let feed_ramen = MenuItem::with_id(app, "feed_ramen", l("🍜 暖心热拉面"), true, None::<&str>)?;
+        let feed_sub = Submenu::with_items(
+            app,
+            l("🍪 圣诞冬日茶点"),
+            true,
+            &[&feed_ginger, &feed_milk, &feed_cake, &feed_ramen],
+        )?;
+
+        let xmas_gift_item = MenuItem::with_id(
+            app,
+            "xmas_gift",
+            l("🎁 拆今日圣诞礼盒"),
+            true,
+            None::<&str>,
+        )?;
+        let xmas_trio_item = MenuItem::with_id(
+            app,
+            "xmas_trio",
+            l("📸 三小只圣诞同框庆祝"),
+            true,
+            None::<&str>,
+        )?;
+        let sep_mid2 = PredefinedMenuItem::separator(app)?;
+
+        let sound_item = CheckMenuItem::with_id(
+            app,
+            "sound",
+            l("🔔 圣诞互动音效"),
+            true,
+            cfg.sound_enabled,
+            None::<&str>,
+        )?;
+        let roam_item = CheckMenuItem::with_id(
+            app,
+            "roam",
+            l("🐾 自由漫步"),
+            true,
+            cfg.roam_enabled,
+            None::<&str>,
+        )?;
+        let reset_pos = MenuItem::with_id(
+            app,
+            "reset_pos",
+            l("↺ 回到桌面右下角"),
+            true,
+            None::<&str>,
+        )?;
+        let sep_bot = PredefinedMenuItem::separator(app)?;
+
+        let whats_new_item = MenuItem::with_id(
+            app,
+            "whats_new",
+            l(&format!("✨ 圣诞特辑指引 (v{})", version_str)),
+            true,
+            None::<&str>,
+        )?;
+        let xmas_exit_item = MenuItem::with_id(
+            app,
+            "xmas_toggle",
+            l("🌿 退出圣诞特辑（回日常版）"),
+            true,
+            None::<&str>,
+        )?;
+
+        let mut top_items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::with_capacity(20);
+        if for_tray {
+            top_items.push(&title_item);
+            top_items.push(&sep_top);
+        }
+        top_items.push(&desk_item);
+        if cfg.desk_mode {
+            top_items.push(&handoff_item);
+        } else {
+            top_items.push(&xmas_r_snowy);
+            top_items.push(&xmas_r_globe);
+        }
+        top_items.push(&xmas_ambient_item);
+        top_items.push(&sep_mid1);
+        top_items.push(&feed_sub);
+        top_items.push(&xmas_gift_item);
+        top_items.push(&xmas_trio_item);
+        top_items.push(&sep_mid2);
+        top_items.push(&size_sub);
+        top_items.push(&opacity_sub);
+        if !cfg.desk_mode {
+            top_items.push(&roam_item);
+        }
+        top_items.push(&sound_item);
+        top_items.push(&lock_item);
+        top_items.push(&boss_hide_item);
+        top_items.push(&reset_pos);
+        top_items.push(&sep_bot);
+        top_items.push(&whats_new_item);
+        top_items.push(&xmas_exit_item);
+        top_items.push(&quit_item);
+
+        let menu = Menu::with_items(app, &top_items)?;
+        return Ok((
+            menu,
+            MenuChecks {
+                desk: Some(desk_item),
+                roam: if cfg.desk_mode { None } else { Some(roam_item) },
+                sound: Some(sound_item),
+                key_sound: None,
+                power: None,
+                water: None,
+                offwork: None,
+                size_small: Some(size_s),
+                size_medium: Some(size_m),
+                size_large: Some(size_l),
+                pin: None,
+                lock: Some(lock_item),
+                autostart: None,
+            },
+        ));
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // CLASSIC EVERYDAY MENU (With 1-Click Entry Into Christmas Special Mode!)
+    // ═══════════════════════════════════════════════════════════════════════
     let title_item = MenuItem::with_id(
         app,
         "title",
@@ -531,7 +811,7 @@ fn build_pet_menu(
     )?;
     let sep1 = PredefinedMenuItem::separator(app)?;
 
-    // 1. Mode & Desk Shift
+    // 1. Mode & Desk Shift + 1-click Christmas Special entry
     let desk_item = CheckMenuItem::with_id(
         app,
         "desk_mode",
@@ -551,6 +831,13 @@ fn build_pet_menu(
         app,
         "desk_offwork_demo",
         l("🚪 蹬桌下班动画"),
+        true,
+        None::<&str>,
+    )?;
+    let xmas_enter_item = MenuItem::with_id(
+        app,
+        "xmas_toggle",
+        l("🎄 开启圣诞特辑 ✨"),
         true,
         None::<&str>,
     )?;
@@ -691,73 +978,6 @@ fn build_pet_menu(
         None::<&str>,
     )?;
 
-    let size_s = CheckMenuItem::with_id(
-        app,
-        "size_small",
-        l("迷你 (170px)"),
-        true,
-        cfg.size_key == "small",
-        None::<&str>,
-    )?;
-    let size_m = CheckMenuItem::with_id(
-        app,
-        "size_medium",
-        l("经典 (220px)"),
-        true,
-        cfg.size_key != "small" && cfg.size_key != "large",
-        None::<&str>,
-    )?;
-    let size_l = CheckMenuItem::with_id(
-        app,
-        "size_large",
-        l("大号 (280px)"),
-        true,
-        cfg.size_key == "large",
-        None::<&str>,
-    )?;
-    let size_sub = Submenu::with_items(app, l("📐 宠物大小"), true, &[&size_s, &size_m, &size_l])?;
-
-    let op_100 = CheckMenuItem::with_id(
-        app,
-        "opacity_100",
-        l("100% 不透明"),
-        true,
-        cfg.opacity_level != "80" && cfg.opacity_level != "60",
-        None::<&str>,
-    )?;
-    let op_80 = CheckMenuItem::with_id(
-        app,
-        "opacity_80",
-        l("80% 轻透"),
-        true,
-        cfg.opacity_level == "80",
-        None::<&str>,
-    )?;
-    let op_60 = CheckMenuItem::with_id(
-        app,
-        "opacity_60",
-        l("60% 柔和半透"),
-        true,
-        cfg.opacity_level == "60",
-        None::<&str>,
-    )?;
-    let opacity_sub = Submenu::with_items(app, l("🎨 透明度"), true, &[&op_100, &op_80, &op_60])?;
-
-    let is_boss_hidden = app
-        .try_state::<AppState>()
-        .map(|s| s.motion.boss_hidden.load(Ordering::Relaxed))
-        .unwrap_or(false);
-    #[cfg(target_os = "macos")]
-    let boss_shortcut_hint = "⇧⌘H";
-    #[cfg(not(target_os = "macos"))]
-    let boss_shortcut_hint = "Ctrl+Shift+H";
-    let boss_label = if is_boss_hidden {
-        l(&format!("👁️ 显示桌宠 ({})", boss_shortcut_hint))
-    } else {
-        l(&format!("🙈 老板键隐藏 ({})", boss_shortcut_hint))
-    };
-    let boss_hide_item = MenuItem::with_id(app, "boss_hide", boss_label, true, None::<&str>)?;
-
     let lang_label = if lang == "zh-TW" {
         "🌐 介面語言：繁體中文（切換簡體）"
     } else {
@@ -771,14 +991,6 @@ fn build_pet_menu(
         l("📌 桌面置顶悬浮"),
         true,
         cfg.always_on_top,
-        None::<&str>,
-    )?;
-    let lock_item = CheckMenuItem::with_id(
-        app,
-        "lock",
-        l("🔒 穿透锁定"),
-        true,
-        cfg.click_through_locked,
         None::<&str>,
     )?;
 
@@ -860,7 +1072,6 @@ fn build_pet_menu(
     )?;
 
     let sep3 = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "quit", l("退出吉伊桌宠"), true, None::<&str>)?;
 
     let mut top_items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::with_capacity(16);
     if for_tray {
@@ -871,6 +1082,7 @@ fn build_pet_menu(
     if cfg.desk_mode {
         top_items.push(&handoff_item);
     }
+    top_items.push(&xmas_enter_item);
     top_items.push(&sep_desk);
     top_items.push(&feed_sub);
     top_items.push(&play_sub);
@@ -889,19 +1101,19 @@ fn build_pet_menu(
     Ok((
         menu,
         MenuChecks {
-            desk: desk_item,
-            roam: roam_item,
-            sound: sound_item,
-            key_sound: key_sound_item,
-            power: power_item,
-            water: water_item,
-            offwork: offwork_item,
-            size_small: size_s,
-            size_medium: size_m,
-            size_large: size_l,
-            pin: pin_item,
-            lock: lock_item,
-            autostart: autostart_item,
+            desk: Some(desk_item),
+            roam: Some(roam_item),
+            sound: Some(sound_item),
+            key_sound: Some(key_sound_item),
+            power: Some(power_item),
+            water: Some(water_item),
+            offwork: Some(offwork_item),
+            size_small: Some(size_s),
+            size_medium: Some(size_m),
+            size_large: Some(size_l),
+            pin: Some(pin_item),
+            lock: Some(lock_item),
+            autostart: Some(autostart_item),
         },
     ))
 }
@@ -927,6 +1139,91 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         }
         "desk_handoff" => emit_cmd(app, "desk-handoff", serde_json::json!(null)),
         "desk_offwork_demo" => emit_cmd(app, "desk-offwork-demo", serde_json::json!(null)),
+        "xmas_toggle" => {
+            let (next, want_amb) = if let Ok(mut c) = st.config.lock() {
+                c.christmas_mode = !c.christmas_mode;
+                if c.christmas_mode && !c.power_save {
+                    c.xmas_ambient_overlay = true;
+                } else if !c.christmas_mode {
+                    c.xmas_ambient_overlay = false;
+                }
+                save_config(app, &c);
+                (c.christmas_mode, c.xmas_ambient_overlay)
+            } else {
+                (true, true)
+            };
+            st.motion.christmas_mode.store(next, Ordering::Relaxed);
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                sync_ambient_overlay_window(&app_clone, next && want_amb);
+            });
+            rebuild_tray_menu(app);
+            emit_cmd(app, "xmas-mode", serde_json::json!(next));
+        }
+        "xmas_ambient" => {
+            let next = if let Ok(mut c) = st.config.lock() {
+                c.xmas_ambient_overlay = !c.xmas_ambient_overlay;
+                if c.xmas_ambient_overlay {
+                    c.christmas_mode = true;
+                }
+                save_config(app, &c);
+                c.xmas_ambient_overlay
+            } else {
+                false
+            };
+            if next {
+                st.motion.christmas_mode.store(true, Ordering::Relaxed);
+            }
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                sync_ambient_overlay_window(&app_clone, next);
+            });
+            rebuild_tray_menu(app);
+            emit_cmd(app, "xmas-ambient", serde_json::json!(next));
+        }
+        "xmas_roam_globe" | "xmas_roam_snowy" => {
+            let theme = id.trim_start_matches("xmas_roam_").to_string();
+            let mut switched_mode = false;
+            let mut size_key = "medium".to_string();
+            if let Ok(mut c) = st.config.lock() {
+                c.christmas_mode = true;
+                c.xmas_roam_theme = theme.clone();
+                if c.desk_mode {
+                    c.desk_mode = false;
+                    switched_mode = true;
+                }
+                size_key = c.size_key.clone();
+                save_config(app, &c);
+            }
+            st.motion.christmas_mode.store(true, Ordering::Relaxed);
+            if switched_mode {
+                apply_window_dimensions(app, &size_key, false, false);
+            }
+            rebuild_tray_menu(app);
+            emit_cmd(app, "xmas-roam-theme", serde_json::json!(theme));
+        }
+        "xmas_desk_garland" => {
+            let mut switched_mode = false;
+            let mut size_key = "medium".to_string();
+            if let Ok(mut c) = st.config.lock() {
+                c.christmas_mode = true;
+                c.xmas_desk_theme = "garland".to_string();
+                if !c.desk_mode {
+                    c.desk_mode = true;
+                    switched_mode = true;
+                }
+                size_key = c.size_key.clone();
+                save_config(app, &c);
+            }
+            st.motion.christmas_mode.store(true, Ordering::Relaxed);
+            if switched_mode {
+                apply_window_dimensions(app, &size_key, true, false);
+            }
+            rebuild_tray_menu(app);
+            emit_cmd(app, "xmas-desk-theme", serde_json::json!("garland"));
+        }
+        "xmas_gift" => emit_cmd(app, "xmas-gift", serde_json::json!(null)),
+        "xmas_trio" => emit_cmd(app, "xmas-trio", serde_json::json!(null)),
         "pose_happy" => emit_cmd(app, "pose", serde_json::json!("happy")),
         "pose_pochette" => emit_cmd(app, "pose", serde_json::json!("pochette")),
         "pose_study" => emit_cmd(app, "pose", serde_json::json!("study")),
@@ -1029,6 +1326,20 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             st.motion.power_save.store(next, Ordering::Relaxed);
             if next {
                 st.motion.walk_active.store(false, Ordering::Relaxed);
+                sync_ambient_overlay_window(app, false);
+            } else {
+                let want_amb = st
+                    .config
+                    .lock()
+                    .ok()
+                    .map(|c| c.christmas_mode && c.xmas_ambient_overlay)
+                    .unwrap_or(false);
+                if want_amb {
+                    let app_clone = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        sync_ambient_overlay_window(&app_clone, true);
+                    });
+                }
             }
             if let Ok(g) = st.power_item.lock() {
                 if let Some(item) = g.as_ref() {
@@ -1068,6 +1379,9 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             }
             if let Some(panel) = app.get_webview_window("panel") {
                 let _ = panel.set_always_on_top(next);
+            }
+            if let Some(amb) = app.get_webview_window("ambient") {
+                let _ = amb.set_always_on_top(next);
             }
             if let Ok(g) = st.pin_item.lock() {
                 if let Some(item) = g.as_ref() {
@@ -1132,8 +1446,10 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
                 c.y = Some(ry);
                 save_config(app, &c);
             };
+            reposition_ambient_to_current_monitor(app);
         }
         "quit" => {
+            sync_ambient_overlay_window(app, false);
             if st.motion.desk_active.load(Ordering::Relaxed) {
                 hide_card_panel_window(app);
                 emit_cmd(app, "desk-quit-anim", serde_json::json!(null));
@@ -1518,6 +1834,9 @@ fn toggle_boss_hide(app: &AppHandle) -> bool {
     if next_hidden {
         st.motion.walk_active.store(false, Ordering::Relaxed);
         hide_card_panel_window(app);
+        if let Some(amb) = app.get_webview_window("ambient") {
+            let _ = amb.hide();
+        }
         if let Some(win) = app.get_webview_window("main") {
             let _ = win.hide();
         }
@@ -1531,6 +1850,9 @@ fn toggle_boss_hide(app: &AppHandle) -> bool {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_always_on_top(always_on_top);
+        if let Some(amb) = app.get_webview_window("ambient") {
+            let _ = amb.show();
+        }
         emit_cmd(app, "boss-visibility", serde_json::json!(true));
     }
     rebuild_tray_menu(app);
@@ -1598,6 +1920,148 @@ fn cycle_opacity(app: AppHandle, state: State<'_, AppState>) -> String {
     };
     apply_opacity_level(&app, next);
     next.to_string()
+}
+
+fn resolve_ambient_work_area(app: &AppHandle) -> (i32, i32, u32, u32, f64) {
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    monitor
+        .map(|m| {
+            let wa = m.work_area();
+            (
+                wa.position.x,
+                wa.position.y,
+                wa.size.width,
+                wa.size.height,
+                m.scale_factor().max(1.0),
+            )
+        })
+        .unwrap_or((0, 0, 1440, 900, 1.0))
+}
+
+fn reposition_ambient_to_current_monitor(app: &AppHandle) {
+    let Some(amb) = app.get_webview_window("ambient") else {
+        return;
+    };
+    let (wx, wy, ww, wh, scale) = resolve_ambient_work_area(app);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = amb.set_size(LogicalSize::new(
+            (ww as f64 / scale).max(400.0),
+            (wh as f64 / scale).max(300.0),
+        ));
+        let _ = amb.set_position(PhysicalPosition::new(wx, wy));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let phys_h = (96.0 * scale).round().max(64.0) as u32;
+        let _ = amb.set_resizable(true);
+        let _ = amb.set_size(PhysicalSize::new(ww.max(400), phys_h));
+        let _ = amb.set_position(PhysicalPosition::new(wx, wy));
+        let _ = amb.set_resizable(false);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = amb.set_size(LogicalSize::new(
+            (ww as f64 / scale).max(400.0),
+            96.0,
+        ));
+        let _ = amb.set_position(PhysicalPosition::new(wx, wy));
+    }
+}
+
+fn sync_ambient_overlay_window(app: &AppHandle, enabled: bool) {
+    if !enabled {
+        let app_close = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_close.get_webview_window("ambient") {
+                let _ = win.destroy();
+            }
+        });
+        return;
+    }
+
+    let always_on_top = app
+        .try_state::<AppState>()
+        .and_then(|st| st.config.lock().ok().map(|c| c.always_on_top))
+        .unwrap_or(true);
+
+    if let Some(win) = app.get_webview_window("ambient") {
+        reposition_ambient_to_current_monitor(app);
+        let _ = win.set_always_on_top(always_on_top);
+        let _ = win.show();
+        return;
+    }
+
+    let (wx, wy, ww, wh, scale) = resolve_ambient_work_area(app);
+
+    let logical_w = (ww as f64 / scale).max(400.0);
+    #[cfg(target_os = "macos")]
+    let logical_h = (wh as f64 / scale).max(300.0);
+    // On Windows, keep ambient overlay as a slim non-blocking top evergreen garland ribbon (zero DirectComposition hide bug!)
+    #[cfg(not(target_os = "macos"))]
+    let logical_h = 96.0_f64;
+
+    let builder = WebviewWindowBuilder::new(
+        app,
+        "ambient",
+        WebviewUrl::App("index.html?view=ambient".into()),
+    )
+    .title("Chiikawa Christmas Ambient")
+    .inner_size(logical_w, logical_h)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(always_on_top)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false);
+
+    if let Ok(win) = builder.build() {
+        #[cfg(target_os = "windows")]
+        {
+            let phys_h = (96.0 * scale).round().max(64.0) as u32;
+            let _ = win.set_resizable(true);
+            let _ = win.set_size(PhysicalSize::new(ww.max(400), phys_h));
+            let _ = win.set_position(PhysicalPosition::new(wx, wy));
+            let _ = win.set_resizable(false);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = win.set_position(PhysicalPosition::new(wx, wy));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = win.set_visible_on_all_workspaces(true);
+            let _ = win.set_ignore_cursor_events(true);
+        }
+        let _ = win.set_always_on_top(always_on_top);
+        let _ = win.show();
+    }
+}
+
+#[tauri::command]
+async fn set_xmas_ambient_overlay(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    if let Ok(mut c) = state.config.lock() {
+        c.xmas_ambient_overlay = enabled;
+        if enabled {
+            c.christmas_mode = true;
+        }
+        save_config(&app, &c);
+    }
+    if enabled {
+        state.motion.christmas_mode.store(true, Ordering::Relaxed);
+    }
+    sync_ambient_overlay_window(&app, enabled);
+    rebuild_tray_menu(&app);
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -1725,9 +2189,37 @@ fn sync_pet_state(app: AppHandle, state: State<'_, AppState>, patch: StatePatch)
                 lang_changed = true;
             }
         }
+        let mut xmas_changed = false;
+        if let Some(xm) = patch.christmas_mode {
+            if cfg.christmas_mode != xm {
+                xmas_changed = true;
+            }
+            cfg.christmas_mode = xm;
+            state.motion.christmas_mode.store(xm, Ordering::Relaxed);
+        }
+        if let Some(xrt) = patch.xmas_roam_theme {
+            let norm = if xrt == "globe" { "globe" } else { "snowy" }.to_string();
+            if cfg.xmas_roam_theme != norm {
+                xmas_changed = true;
+            }
+            cfg.xmas_roam_theme = norm;
+        }
+        if let Some(_xdt) = patch.xmas_desk_theme {
+            let norm = "garland".to_string();
+            if cfg.xmas_desk_theme != norm {
+                xmas_changed = true;
+            }
+            cfg.xmas_desk_theme = norm;
+        }
+        if let Some(xa) = patch.xmas_ambient_overlay {
+            if cfg.xmas_ambient_overlay != xa {
+                xmas_changed = true;
+            }
+            cfg.xmas_ambient_overlay = xa;
+        }
         save_config(&app, &cfg);
         drop(cfg);
-        if lang_changed || opacity_changed || desk_mode_changed {
+        if lang_changed || opacity_changed || desk_mode_changed || xmas_changed {
             rebuild_tray_menu(&app);
         }
     };
@@ -1773,15 +2265,30 @@ fn create_tray_icon() -> Image<'static> {
         .unwrap_or_else(|_| Image::new_owned(vec![255; 32 * 32 * 4], 32, 32))
 }
 
-fn point_hits_pet(nx: f64, ny: f64, dock_open: bool, focus_active: bool, desk_mode: bool) -> bool {
+fn point_hits_pet(
+    nx: f64,
+    ny: f64,
+    dock_open: bool,
+    focus_active: bool,
+    christmas_mode: bool,
+    desk_mode: bool,
+) -> bool {
     if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
         return false;
     }
     if focus_active && (0.14..=0.86).contains(&nx) && (0.0..=0.22).contains(&ny) {
         return true;
     }
+    if christmas_mode && (0.48..=0.99).contains(&nx) && (0.04..=0.22).contains(&ny) {
+        return true;
+    }
     if desk_mode {
-        if (0.06..=0.94).contains(&nx) && (0.16..=0.88).contains(&ny) {
+        let max_x = if christmas_mode { 0.99 } else { 0.95 };
+        if (0.02..=max_x).contains(&nx) && (0.12..=0.88).contains(&ny) {
+            return true;
+        }
+    } else if christmas_mode {
+        if (0.02..=0.98).contains(&nx) && (0.10..=0.88).contains(&ny) {
             return true;
         }
     } else if (0.18..=0.82).contains(&nx) && (0.20..=0.86).contains(&ny) {
@@ -1806,6 +2313,8 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
     thread::spawn(move || {
         #[cfg(not(target_os = "windows"))]
         let mut last_ignore: Option<bool> = None;
+        #[cfg(target_os = "windows")]
+        let mut amb_dodged = false;
         let mut last_hover: bool = false;
         let mut last_cursor: Option<(i32, i32)> = None;
         let mut walk_frac: f64 = 0.0;
@@ -1866,6 +2375,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                             }
                         }
                     }
+                    reposition_ambient_to_current_monitor(&app);
                     let _ = app.emit_to("main", "pet-dropped", snapped);
                     continue;
                 }
@@ -1890,6 +2400,7 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                                 };
                             }
                         }
+                        reposition_ambient_to_current_monitor(&app);
                         let _ = app.emit_to("main", "pet-dropped", snapped);
                     }
                     continue;
@@ -1978,8 +2489,31 @@ fn spawn_motion_and_cursor_loop(app: AppHandle, motion: Arc<SharedMotion>) {
                 true
             } else {
                 let focus_on = motion.focus_active.load(Ordering::Relaxed);
-                point_hits_pet(nx, ny, last_hover, focus_on, desk_mode)
+                let xmas_on = motion.christmas_mode.load(Ordering::Relaxed);
+                point_hits_pet(nx, ny, last_hover, focus_on, xmas_on, desk_mode)
             };
+
+            // On Windows, auto-hide the top fairy-lights ribbon whenever the cursor nears the top bar
+            // so browser tabs and window buttons stay 100% unobstructed without touching WS_EX_LAYERED!
+            #[cfg(target_os = "windows")]
+            if !motion.boss_hidden.load(Ordering::Relaxed) {
+                if let Some(amb) = app.get_webview_window("ambient") {
+                    let (wx, wy, ww, _wh, scale) = resolve_ambient_work_area(&app);
+                    let in_x = cursor.x >= wx as f64 && cursor.x <= (wx + ww as i32) as f64;
+                    let near_top =
+                        in_x && cursor.y >= (wy - 8) as f64 && cursor.y <= wy as f64 + 74.0 * scale;
+                    let clear_top = !in_x || cursor.y > wy as f64 + 98.0 * scale;
+                    if near_top && !amb_dodged {
+                        let _ = amb.hide();
+                        amb_dodged = true;
+                    } else if clear_top && amb_dodged {
+                        let _ = amb.show();
+                        amb_dodged = false;
+                    }
+                } else {
+                    amb_dodged = false;
+                }
+            }
 
             // On Windows, NEVER call set_ignore_cursor_events (which mutates WS_EX_LAYERED on
             // DirectComposition WebView2 and makes the pet window vanish). macOS handles it natively.
@@ -2077,6 +2611,7 @@ pub fn run() {
             toggle_boss_hide_cmd,
             set_click_through,
             cycle_opacity,
+            set_xmas_ambient_overlay,
             open_external_url,
             sync_pet_state
         ])
@@ -2097,6 +2632,7 @@ pub fn run() {
                 walk_active: AtomicBool::new(false),
                 walk_dir: AtomicI32::new(1),
                 power_save: AtomicBool::new(cfg.power_save),
+                christmas_mode: AtomicBool::new(cfg.christmas_mode),
                 desk_active: desk_active.clone(),
                 is_lifted: AtomicBool::new(false),
                 lift_moved: AtomicBool::new(false),
@@ -2205,19 +2741,19 @@ pub fn run() {
             let (menu, checks) = build_pet_menu(&handle, &cfg, true)?;
             {
                 let st = app.state::<AppState>();
-                if let Ok(mut g) = st.desk_item.lock() { *g = Some(checks.desk); };
-                if let Ok(mut g) = st.roam_item.lock() { *g = Some(checks.roam); };
-                if let Ok(mut g) = st.sound_item.lock() { *g = Some(checks.sound); };
-                if let Ok(mut g) = st.key_sound_item.lock() { *g = Some(checks.key_sound); };
-                if let Ok(mut g) = st.power_item.lock() { *g = Some(checks.power); };
-                if let Ok(mut g) = st.water_item.lock() { *g = Some(checks.water); };
-                if let Ok(mut g) = st.offwork_item.lock() { *g = Some(checks.offwork); };
-                if let Ok(mut g) = st.size_small_item.lock() { *g = Some(checks.size_small); };
-                if let Ok(mut g) = st.size_medium_item.lock() { *g = Some(checks.size_medium); };
-                if let Ok(mut g) = st.size_large_item.lock() { *g = Some(checks.size_large); };
-                if let Ok(mut g) = st.pin_item.lock() { *g = Some(checks.pin); };
-                if let Ok(mut g) = st.lock_item.lock() { *g = Some(checks.lock); };
-                if let Ok(mut g) = st.autostart_item.lock() { *g = Some(checks.autostart); };
+                if let Ok(mut g) = st.desk_item.lock() { *g = checks.desk; };
+                if let Ok(mut g) = st.roam_item.lock() { *g = checks.roam; };
+                if let Ok(mut g) = st.sound_item.lock() { *g = checks.sound; };
+                if let Ok(mut g) = st.key_sound_item.lock() { *g = checks.key_sound; };
+                if let Ok(mut g) = st.power_item.lock() { *g = checks.power; };
+                if let Ok(mut g) = st.water_item.lock() { *g = checks.water; };
+                if let Ok(mut g) = st.offwork_item.lock() { *g = checks.offwork; };
+                if let Ok(mut g) = st.size_small_item.lock() { *g = checks.size_small; };
+                if let Ok(mut g) = st.size_medium_item.lock() { *g = checks.size_medium; };
+                if let Ok(mut g) = st.size_large_item.lock() { *g = checks.size_large; };
+                if let Ok(mut g) = st.pin_item.lock() { *g = checks.pin; };
+                if let Ok(mut g) = st.lock_item.lock() { *g = checks.lock; };
+                if let Ok(mut g) = st.autostart_item.lock() { *g = checks.autostart; };
             }
 
             let tray_builder = TrayIconBuilder::with_id("chiikawa-tray")
@@ -2262,6 +2798,14 @@ pub fn run() {
             // Register Boss Key global shortcut (Cmd+Shift+H on macOS / Ctrl+Shift+H on Windows).
             // Fails gracefully if another app already claimed the shortcut.
             let _ = app.global_shortcut().register("CommandOrControl+Shift+H");
+
+            // Restore Christmas ambient overlay if user left it enabled (and not in power-save)
+            if cfg.christmas_mode && cfg.xmas_ambient_overlay && !cfg.power_save {
+                let amb_handle = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    sync_ambient_overlay_window(&amb_handle, true);
+                });
+            }
 
             spawn_motion_and_cursor_loop(handle.clone(), motion);
             input_monitor::start_global_input_monitor(handle, desk_active);
@@ -2310,5 +2854,34 @@ mod tests {
         assert_eq!(loaded.desk_char, "usagi");
         assert_eq!(loaded.opacity_level, "80");
         assert!(loaded.key_sound_enabled);
+    }
+
+    #[test]
+    fn pet_config_persists_v140_christmas_fields() {
+        let mut cfg = PetConfig::default();
+        assert!(!cfg.christmas_mode);
+        assert_eq!(cfg.xmas_roam_theme, "snowy");
+        assert_eq!(cfg.xmas_desk_theme, "garland");
+        assert!(!cfg.xmas_ambient_overlay);
+        cfg.christmas_mode = true;
+        cfg.xmas_roam_theme = "globe".to_string();
+        cfg.xmas_desk_theme = "garland".to_string();
+        cfg.xmas_ambient_overlay = true;
+        let json = serde_json::to_string(&cfg).unwrap();
+        let loaded: PetConfig = serde_json::from_str(&json).unwrap();
+        assert!(loaded.christmas_mode);
+        assert_eq!(loaded.xmas_roam_theme, "globe");
+        assert_eq!(loaded.xmas_desk_theme, "garland");
+        assert!(loaded.xmas_ambient_overlay);
+    }
+
+    #[test]
+    fn point_hits_pet_covers_xmas_gift_pill_and_desk_tree() {
+        assert!(point_hits_pet(0.88, 0.12, false, false, true, false));
+        assert!(!point_hits_pet(0.88, 0.12, false, false, false, false));
+        assert!(point_hits_pet(0.05, 0.45, false, false, true, true));
+        // Snowy Party far-left tree (left: 6px) & far-right hot cocoa (right: 8px) must be clickable!
+        assert!(point_hits_pet(0.04, 0.62, false, false, true, false));
+        assert!(point_hits_pet(0.96, 0.62, false, false, true, false));
     }
 }

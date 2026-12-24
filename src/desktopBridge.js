@@ -60,6 +60,9 @@ export function createDesktopBridge() {
       async cycleOpacity() {
         return null;
       },
+      async setXmasAmbientOverlay(enabled) {
+        return Boolean(enabled);
+      },
       async openExternalUrl(url) {
         try {
           window.open(url, '_blank', 'noopener,noreferrer');
@@ -239,6 +242,13 @@ export function createDesktopBridge() {
         return await invoke('cycle_opacity');
       } catch {
         return null;
+      }
+    },
+    async setXmasAmbientOverlay(enabled) {
+      try {
+        return Boolean(await invoke('set_xmas_ambient_overlay', { enabled: Boolean(enabled) }));
+      } catch {
+        return false;
       }
     },
     async openExternalUrl(url) {

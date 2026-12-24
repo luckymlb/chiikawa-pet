@@ -122,6 +122,9 @@
 
       <!-- Main Pet Column (NEVER resized or moved on button click -> 0% flash!) -->
       <div id="pet-column" class="pet-column">
+        <!-- Roam Mode Christmas Scenic Backdrop (Plan A Garland+Props / Plan B Snow Globe / Plan C Fireplace Cabin) -->
+        <div id="roam-xmas-stage" class="roam-xmas-stage hidden" aria-hidden="true"></div>
+
         <!-- Zero-Leak Hardware-Composited Chiikawa Body Layer (DOM + CSS Keyframes) -->
         <div id="pet-visual" class="pet-visual" aria-hidden="true">
           <div id="pet-shadow" class="pet-shadow"></div>
@@ -130,6 +133,7 @@
               <div class="pet-sprite-box">
                 <img id="pet-sprite-a" class="pet-sprite" alt="" draggable="false" />
                 <img id="pet-sprite-b" class="pet-sprite" alt="" draggable="false" style="opacity: 0" />
+                <div id="pet-xmas-acc" class="pet-xmas-acc hidden"></div>
               </div>
             </div>
             <div id="pet-zzz" class="pet-zzz-layer">
@@ -138,8 +142,18 @@
           </div>
         </div>
 
-        <!-- Zero-Leak Desk Worker Stage (⌨️ 吉伊 ↔ 小八 工位打工模式) -->
+        <!-- Roam Mode Snow Globe Glass Reflection & Interactive Shakeable Blizzard Overlay -->
+        <div id="roam-globe-glass" class="globe-glass-overlay hidden" aria-hidden="true"></div>
+
+        <!-- Zero-Leak Desk Worker Stage (⌨️ 吉伊 ↔ 小八 ↔ 乌萨奇 工位打工模式) -->
         <div id="desk-stage-root" class="desk-stage-root hidden" aria-hidden="true"></div>
+
+        <!-- Classic Roam Christmas Draped Lights & Snowfall (pure CSS, 0 Canvas cost!) -->
+        <div id="roam-xmas-lights" class="roam-xmas-lights hidden" aria-hidden="true"></div>
+        <div id="roam-xmas-snow" class="roam-xmas-snow hidden" aria-hidden="true"></div>
+
+        <!-- Christmas Countdown & Daily Advent Gift Pill -->
+        <button id="xmas-gift-pill" class="xmas-gift-pill interactive-ui hidden" type="button" title="点开拆今日圣诞礼盒♪">🎁 圣诞礼盒</button>
 
         <!-- On-Demand FX Overlay Canvas (0x0 memory when idle; wakes strictly for particles/weeds/cameos!) -->
         <canvas id="pet-canvas" class="pet-canvas"></canvas>
@@ -181,13 +195,13 @@
           <button id="btn-focus-stop" class="focus-stop" type="button" title="结束专注">×</button>
         </div>
 
-        <!-- Quick Dock Popovers anchored intuitively right above the 5-button dock -->
+        <!-- Quick Dock Popovers anchored intuitively right above the dock (4-button pure Christmas mode when is-xmas!) -->
         <div id="play-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="和吉伊玩">
           <div class="pop-label-row">
             <span class="pop-label" id="play-menu-label">🎮 和吉伊玩</span>
             <button id="btn-toggle-desk" class="pop-mode-pill" type="button" title="切换工位打工模式 / 自由漫步模式">⌨️ 工位模式</button>
           </div>
-          <!-- Classic Roam Mode Actions -->
+          <!-- Classic Everyday Roam Mode Actions -->
           <div id="play-roam-section">
             <div class="pop-grid">
               <button class="pop-item" data-play="weed" type="button">🌿<span>拔草解压</span></button>
@@ -202,7 +216,7 @@
               <button class="pop-chip" data-pose="sleep" type="button">😴打盹</button>
             </div>
           </div>
-          <!-- Desk Worker Mode Actions (Chiikawa ↔ Hachiware ↔ Usagi!) -->
+          <!-- Classic Everyday Desk Worker Mode Actions (Chiikawa ↔ Hachiware ↔ Usagi!) -->
           <div id="play-desk-section" class="hidden">
             <div class="pop-grid">
               <button class="pop-item is-highlight" data-desk="handoff" type="button">🤝<span>换班(3只)</span></button>
@@ -217,15 +231,58 @@
               <button class="pop-chip" data-play="fortune" type="button">🎁抽签</button>
             </div>
           </div>
+          <!-- Everyday-mode 1-click entry into Pure Christmas Special Edition -->
+          <div class="pop-xmas-bar" id="play-xmas-bar">
+            <button id="btn-xmas-enter" class="pop-xmas-cta" type="button">🎄 开启圣诞特辑 ✨</button>
+          </div>
+          <!-- Pure Christmas Special Play Panel (Zero Everyday Clutter!) -->
+          <div id="play-xmas-special" class="hidden">
+            <div id="xmas-sp-roam" class="pop-grid">
+              <button id="btn-xmas-sp-snowy" class="pop-item is-on" type="button">❄️<span>雪地派对</span></button>
+              <button id="btn-xmas-sp-globe" class="pop-item" type="button">🔮<span>圣诞水晶球</span></button>
+              <button id="btn-xmas-sp-cameo" class="pop-item" type="button">📣<span>圣诞伙伴</span></button>
+              <button id="btn-xmas-sp-sleep" class="pop-item" type="button">😴<span>大帽打盹</span></button>
+              <button id="btn-xmas-sp-walk" class="pop-item" type="button">🎁<span>抱礼盒走</span></button>
+              <button id="btn-xmas-sp-trio" class="pop-item" type="button">📸<span>三小只合影</span></button>
+            </div>
+            <div id="xmas-sp-desk" class="pop-grid hidden">
+              <button id="btn-xmas-sp-handoff" class="pop-item is-highlight" type="button">🤝<span>圣诞换班</span></button>
+              <button id="btn-xmas-sp-desk-trio" class="pop-item" type="button">📸<span>三小只合影</span></button>
+              <button id="btn-xmas-sp-fish" class="pop-item" type="button">🐟<span>圣诞摸鱼</span></button>
+              <button id="btn-xmas-sp-tea" class="pop-item" type="button">☕<span>圣诞茶歇</span></button>
+            </div>
+          </div>
         </div>
 
         <div id="treat-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="投喂零食">
-          <div class="pop-label">🍰 投喂零食</div>
-          <div class="pop-grid">
+          <div class="pop-label" id="treat-menu-label">🍰 投喂零食</div>
+          <div id="treat-normal-grid" class="pop-grid">
             <button class="pop-item" data-treat="cake" type="button">🍰<span>草莓蛋糕</span></button>
             <button class="pop-item" data-treat="gingerbread" type="button">🍪<span>姜饼人</span></button>
             <button class="pop-item" data-treat="milk" type="button">🥛<span>热牛奶</span></button>
             <button class="pop-item" data-treat="ramen" type="button">🍜<span>郎拉面</span></button>
+          </div>
+          <div id="treat-xmas-grid" class="pop-grid hidden">
+            <button class="pop-item" data-treat="gingerbread" type="button">🍪<span>糖霜姜饼人</span></button>
+            <button class="pop-item" data-treat="milk" type="button">☕<span>棉花糖可可</span></button>
+            <button class="pop-item" data-treat="cake" type="button">🍰<span>圣诞草莓糕</span></button>
+            <button class="pop-item" data-treat="ramen" type="button">🍜<span>暖心热拉面</span></button>
+          </div>
+        </div>
+
+        <!-- Pure Christmas Gift Box Popover (replaces everyday Diary when Christmas Special Mode is ON!) -->
+        <div id="xmas-gift-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="圣诞礼盒">
+          <div class="pop-label-row">
+            <span class="pop-label">🎁 圣诞礼盒</span>
+            <span id="xmas-gift-badge" class="xmas-gift-badge">🎄 平安夜</span>
+          </div>
+          <div class="xmas-gift-hero">
+            <div id="xmas-gift-greeting" class="xmas-gift-greeting">🎄 平安夜快乐♪</div>
+            <div id="xmas-gift-count" class="xmas-gift-count">已拆圣诞惊喜：0 次</div>
+          </div>
+          <div class="xmas-gift-actions">
+            <button id="btn-xmas-gift-unwrap" class="pop-xmas-primary" type="button">🎁 拆今日圣诞礼盒</button>
+            <button id="btn-xmas-gift-trio" class="pop-xmas-secondary" type="button">📸 三小只圣诞同框庆祝</button>
           </div>
         </div>
 
@@ -259,49 +316,84 @@
 
         <div id="prefs-menu" class="dock-popover interactive-ui hidden" role="menu" aria-label="快捷开关">
           <div class="pop-label-row">
-            <span class="pop-label">⚙️ 快捷开关</span>
-            <button id="btn-pref-version" class="pop-ver-btn" type="button" title="查看新版功能亮点">v1.3.0 ✨</button>
+            <span class="pop-label" id="prefs-menu-label">⚙️ 快捷开关</span>
+            <button id="btn-pref-version" class="pop-ver-btn" type="button" title="查看新版功能亮点">v1.4.0 ✨</button>
           </div>
-          <div class="pop-grid">
-            <button id="btn-pref-roam" class="pop-item is-on" type="button">
-              <span id="icon-pref-roam">🐾</span><span id="lbl-pref-roam">自由漫步</span>
-            </button>
-            <button id="btn-pref-sound" class="pop-item" type="button">
-              <span id="icon-pref-sound">🔇</span><span id="lbl-pref-sound">已静音</span>
-            </button>
-            <button id="btn-pref-power" class="pop-item" type="button">
-              <span>🌙</span><span id="lbl-pref-power">省电休眠</span>
-            </button>
-            <button id="btn-pref-guide" class="pop-item" type="button">
-              <span>❓</span><span>玩法引导</span>
-            </button>
+          <!-- Classic Everyday Prefs Section -->
+          <div id="prefs-normal-section">
+            <div class="pop-grid">
+              <button id="btn-pref-roam" class="pop-item is-on" type="button">
+                <span id="icon-pref-roam">🐾</span><span id="lbl-pref-roam">自由漫步</span>
+              </button>
+              <button id="btn-pref-sound" class="pop-item" type="button">
+                <span id="icon-pref-sound">🔇</span><span id="lbl-pref-sound">已静音</span>
+              </button>
+              <button id="btn-pref-power" class="pop-item" type="button">
+                <span>🌙</span><span id="lbl-pref-power">省电休眠</span>
+              </button>
+              <button id="btn-pref-guide" class="pop-item" type="button">
+                <span>❓</span><span>玩法引导</span>
+              </button>
+            </div>
+            <div class="pop-divider"></div>
+            <div class="prefs-mini-grid">
+              <button id="btn-pref-size" class="pop-toggle-row" type="button">
+                <span>📐 大小</span>
+                <span id="badge-pref-size" class="pop-pill">经典</span>
+              </button>
+              <button id="btn-pref-opacity" class="pop-toggle-row" type="button">
+                <span>🎨 透明</span>
+                <span id="badge-pref-opacity" class="pop-pill">100%</span>
+              </button>
+              <button id="btn-pref-keysound" class="pop-toggle-row" type="button">
+                <span>🎵 敲键</span>
+                <span id="badge-pref-keysound" class="pop-pill">关</span>
+              </button>
+              <button id="btn-pref-lock" class="pop-toggle-row" type="button">
+                <span>🔒 穿透</span>
+                <span id="badge-pref-lock" class="pop-pill">关</span>
+              </button>
+              <button id="btn-pref-lang" class="pop-toggle-row" type="button">
+                <span>🌐 语言</span>
+                <span id="badge-pref-lang" class="pop-pill">简体</span>
+              </button>
+              <button id="btn-pref-update" class="pop-toggle-row" type="button">
+                <span>🆕 更新</span>
+                <span id="badge-pref-update" class="pop-pill">v1.4.0</span>
+              </button>
+            </div>
           </div>
-          <div class="pop-divider"></div>
-          <div class="prefs-mini-grid">
-            <button id="btn-pref-size" class="pop-toggle-row" type="button">
-              <span>📐 大小</span>
-              <span id="badge-pref-size" class="pop-pill">经典</span>
-            </button>
-            <button id="btn-pref-opacity" class="pop-toggle-row" type="button">
-              <span>🎨 透明</span>
-              <span id="badge-pref-opacity" class="pop-pill">100%</span>
-            </button>
-            <button id="btn-pref-keysound" class="pop-toggle-row" type="button">
-              <span>🎵 敲键</span>
-              <span id="badge-pref-keysound" class="pop-pill">关</span>
-            </button>
-            <button id="btn-pref-lock" class="pop-toggle-row" type="button">
-              <span>🔒 穿透</span>
-              <span id="badge-pref-lock" class="pop-pill">关</span>
-            </button>
-            <button id="btn-pref-lang" class="pop-toggle-row" type="button">
-              <span>🌐 语言</span>
-              <span id="badge-pref-lang" class="pop-pill">简体</span>
-            </button>
-            <button id="btn-pref-update" class="pop-toggle-row" type="button">
-              <span>🆕 更新</span>
-              <span id="badge-pref-update" class="pop-pill">v1.3.0</span>
-            </button>
+          <!-- Slim Pure-Christmas Prefs Section (Zero Everyday Clutter!) -->
+          <div id="prefs-xmas-section" class="hidden">
+            <div class="pop-grid">
+              <button id="btn-xmas-pref-ambient" class="pop-item" type="button">
+                <span>✨</span><span>全屏花环</span>
+              </button>
+              <button id="btn-xmas-pref-sound" class="pop-item" type="button">
+                <span id="icon-xmas-pref-sound">🔕</span><span id="lbl-xmas-pref-sound">圣诞音效</span>
+              </button>
+            </div>
+            <div class="pop-divider"></div>
+            <div class="prefs-mini-grid">
+              <button id="btn-xmas-pref-size" class="pop-toggle-row" type="button">
+                <span>📐 大小</span>
+                <span id="badge-xmas-pref-size" class="pop-pill">经典</span>
+              </button>
+              <button id="btn-xmas-pref-opacity" class="pop-toggle-row" type="button">
+                <span>🎨 透明</span>
+                <span id="badge-xmas-pref-opacity" class="pop-pill">100%</span>
+              </button>
+              <button id="btn-xmas-pref-roam" class="pop-toggle-row" type="button">
+                <span>🐾 漫步</span>
+                <span id="badge-xmas-pref-roam" class="pop-pill">开启</span>
+              </button>
+              <button id="btn-xmas-pref-lock" class="pop-toggle-row" type="button">
+                <span>🔒 穿透</span>
+                <span id="badge-xmas-pref-lock" class="pop-pill">关</span>
+              </button>
+            </div>
+            <div class="pop-divider"></div>
+            <button id="btn-xmas-exit" class="pop-xmas-exit" type="button">🌿 退出圣诞特辑（回日常版）</button>
           </div>
           <button id="btn-pref-input-perm" class="pop-toggle-row hidden" type="button" style="margin-top: 4px">
             <span>⌨️ 全局敲键同步</span>
@@ -313,13 +405,50 @@
           </div>
         </div>
 
-        <!-- Ultra-Compact 5-Button Grouped Pastel Hover Mini-Dock -->
+        <!-- Ultra-Compact 5-Button Grouped Pastel Hover Mini-Dock (auto-switches to Hand-Drawn Christmas Icons in Xmas Mode!) -->
         <div id="mini-dock" class="mini-dock interactive-ui" role="toolbar" aria-label="吉伊快捷面板">
-          <button id="btn-dock-play" class="dock-btn" type="button" title="玩耍：拔草 / 喊小伙伴 / 做决定 / 抽签">🎮</button>
-          <button id="btn-dock-treat" class="dock-btn" type="button" title="投喂零食">🍰</button>
-          <button id="btn-dock-tools" class="dock-btn" type="button" title="专注钟、白噪音与提醒">⏱</button>
-          <button id="btn-dock-diary" class="dock-btn" type="button" title="陪伴小本本 & 今日小事">📓</button>
-          <button id="btn-dock-prefs" class="dock-btn" type="button" title="常用开关与大小">⚙️</button>
+          <svg class="dock-xmas-holly is-left" viewBox="0 0 26 22" fill="none" aria-hidden="true">
+            <path d="M12 12 C7 10 3 12 2 16 C6 17 10 16 12 12 Z" fill="#6F9D63" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M12 12 C11 7 14 3 18 2 C19 6 17 10 12 12 Z" fill="#82B174" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="11.5" cy="12.5" r="2.4" fill="#D45B64" stroke="#4A342B" stroke-width="1.3" />
+            <circle cx="15" cy="14" r="2.2" fill="#E06D75" stroke="#4A342B" stroke-width="1.3" />
+          </svg>
+          <svg class="dock-xmas-holly is-right" viewBox="0 0 26 22" fill="none" aria-hidden="true">
+            <path d="M14 12 C19 10 23 12 24 16 C20 17 16 16 14 12 Z" fill="#6F9D63" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M14 12 C15 7 12 3 8 2 C7 6 9 10 14 12 Z" fill="#82B174" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="14.5" cy="12.5" r="2.4" fill="#D45B64" stroke="#4A342B" stroke-width="1.3" />
+            <circle cx="11" cy="14" r="2.2" fill="#E06D75" stroke="#4A342B" stroke-width="1.3" />
+          </svg>
+          <button id="btn-dock-play" class="dock-btn" type="button" title="玩耍：拔草 / 喊小伙伴 / 做决定 / 抽签">
+            <span class="dock-ic-default">🎮</span>
+            <span class="dock-ic-xmas" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none"><path d="M14 5 C9.5 5 7 8.5 7 13.5 L5.2 18.8 C4.9 19.8 5.6 20.8 6.7 20.8 L21.3 20.8 C22.4 20.8 23.1 19.8 22.8 18.8 L21 13.5 C21 8.5 18.5 5 14 5 Z" fill="#F4CE74" stroke="#4A342B" stroke-width="2" stroke-linejoin="round"/><circle cx="14" cy="21.5" r="2.5" fill="#E5A94C" stroke="#4A342B" stroke-width="1.7"/><path d="M10.5 6.2 C9 4.5 7.5 4.8 8.2 6.8 C9 8.2 12 7.5 14 6.6 C16 7.5 19 8.2 19.8 6.8 C20.5 4.8 19 4.5 17.5 6.2" fill="#D45B64" stroke="#4A342B" stroke-width="1.6" stroke-linejoin="round"/><path d="M10.2 12.2 C10.6 9.8 11.8 8.4 13.2 8" stroke="#FFF9E6" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </span>
+          </button>
+          <button id="btn-dock-treat" class="dock-btn" type="button" title="投喂零食">
+            <span class="dock-ic-default">🍰</span>
+            <span class="dock-ic-xmas" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none"><path d="M14 4.5 C17 4.5 19.2 6.7 19.2 9.4 C19.2 10.9 18.4 12.2 17.3 13 L21.2 14.1 C22.8 14.6 23.2 16.4 22.1 17.5 C21.3 18.3 20 18.2 18.5 17.6 L17.6 17.3 L18.8 22.4 C19.2 24 18 25.3 16.4 25.3 C15.1 25.3 14.4 24.4 14 23 C13.6 24.4 12.9 25.3 11.6 25.3 C10 25.3 8.8 24 9.2 22.4 L10.4 17.3 L9.5 17.6 C8 18.2 6.7 18.3 5.9 17.5 C4.8 16.4 5.2 14.6 6.8 14.1 L10.7 13 C9.6 12.2 8.8 10.9 8.8 9.4 C8.8 6.7 11 4.5 14 4.5 Z" fill="#C98952" stroke="#4A342B" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12.2" cy="8.8" r="1.1" fill="#4A342B"/><circle cx="15.8" cy="8.8" r="1.1" fill="#4A342B"/><path d="M12.4 10.8 Q14 12.1 15.6 10.8" stroke="#4A342B" stroke-width="1.4" stroke-linecap="round"/><circle cx="14" cy="15.5" r="1.4" fill="#D45B64"/><circle cx="14" cy="19.2" r="1.4" fill="#7DA66E"/></svg>
+            </span>
+          </button>
+          <button id="btn-dock-tools" class="dock-btn" type="button" title="专注钟、白噪音与提醒">
+            <span class="dock-ic-default">⏱</span>
+            <span class="dock-ic-xmas" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none"><path d="M14 4 V24 M4 14 H24 M6.9 6.9 L21.1 21.1 M21.1 6.9 L6.9 21.1" stroke="#6FA6CC" stroke-width="2.2" stroke-linecap="round"/><path d="M11.6 6.4 L14 8.6 L16.4 6.4 M11.6 21.6 L14 19.4 L16.4 21.6 M6.4 11.6 L8.6 14 L6.4 16.4 M21.6 11.6 L19.4 14 L21.6 16.4" stroke="#6FA6CC" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="14" r="3" fill="#FFFDF7" stroke="#4A342B" stroke-width="1.6"/></svg>
+            </span>
+          </button>
+          <button id="btn-dock-diary" class="dock-btn" type="button" title="陪伴小本本 & 今日小事">
+            <span class="dock-ic-default">📓</span>
+            <span class="dock-ic-xmas" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none"><rect x="6" y="11" width="16" height="12.5" rx="2.5" fill="#F8E8CC" stroke="#4A342B" stroke-width="1.9"/><rect x="4.8" y="8.5" width="18.4" height="4.2" rx="1.6" fill="#D45B64" stroke="#4A342B" stroke-width="1.8"/><rect x="12.4" y="8.5" width="3.2" height="15" fill="#D45B64" stroke="#4A342B" stroke-width="1.4"/><path d="M14 8.5 C11.5 4.8 8.2 5.4 8.8 7.8 C9.4 9.2 12.2 8.8 14 8.5 Z M14 8.5 C16.5 4.8 19.8 5.4 19.2 7.8 C18.6 9.2 15.8 8.8 14 8.5 Z" fill="#E36C75" stroke="#4A342B" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </span>
+          </button>
+          <button id="btn-dock-prefs" class="dock-btn" type="button" title="常用开关与大小">
+            <span class="dock-ic-default">⚙️</span>
+            <span class="dock-ic-xmas" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none"><path d="M14 4.2 L16.9 10.1 L23.4 11 L18.7 15.6 L19.8 22.1 L14 19 L8.2 22.1 L9.3 15.6 L4.6 11 L11.1 10.1 Z" fill="#F4CE74" stroke="#4A342B" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12.2" cy="12.2" r="1.2" fill="#FFFDF7"/></svg>
+            </span>
+          </button>
         </div>
       </div>
 

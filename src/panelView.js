@@ -156,7 +156,10 @@ export function initPanelView(desktop) {
     todoFullHint.classList.toggle('hidden', !isFull);
   }
 
-  function renderDiary(offworkTime) {
+  function renderDiary(offworkTime, initialTab = null) {
+    if (initialTab === 'todos' || initialTab === 'stats') {
+      activeDiaryTab = initialTab;
+    }
     currentOffworkTime = offworkTime || null;
     const s = getDiarySummary();
     diaryTopTitle.textContent = t(s.topTitle);
@@ -296,8 +299,13 @@ export function initPanelView(desktop) {
     if (type === 'whatsnew-open-todos') {
       markCurrentVersionSeen();
       hideAll();
-      activeDiaryTab = 'todos';
-      renderDiary(currentOffworkTime);
+      renderDiary(currentOffworkTime, 'todos');
+      return;
+    }
+    if (type === 'whatsnew-open-diary') {
+      markCurrentVersionSeen();
+      hideAll();
+      renderDiary(currentOffworkTime, 'stats');
       return;
     }
     if (type === 'whatsnew-open-fortune') {
@@ -437,7 +445,7 @@ export function initPanelView(desktop) {
     if (card === 'fortune') {
       renderFortune(payload.fortune || getOrDrawDailyFortune(false), false);
     } else if (card === 'diary') {
-      renderDiary(payload.offworkTime || null);
+      renderDiary(payload.offworkTime || null, payload.tab || null);
     } else if (card === 'decide') {
       renderDecide();
     } else if (card === 'offwork') {

@@ -126,6 +126,7 @@ function loadRawDiary() {
       todosDone: Number(parsed.todosDone) || 0,
       luckyClovers: Number(parsed.luckyClovers) || 0,
       cameos: Number(parsed.cameos) || 0,
+      xmasGifts: Number(parsed.xmasGifts) || 0,
     };
   } catch {
     return {
@@ -138,6 +139,7 @@ function loadRawDiary() {
       todosDone: 0,
       luckyClovers: 0,
       cameos: 0,
+      xmasGifts: 0,
     };
   }
 }
@@ -205,6 +207,15 @@ function buildBadges(d) {
         (d.totalKeys || 0) >= 1000
           ? `已解锁 ✓ · 累计敲键 ${d.totalKeys} 次`
           : `工位敲键进度 ${d.totalKeys || 0}/1000（还差 ${Math.max(0, 1000 - (d.totalKeys || 0))} 次）`,
+    },
+    {
+      id: 'xmas',
+      label: '🎄 圣诞平安夜搭档',
+      unlocked: (d.xmasGifts || 0) >= 1,
+      progress:
+        (d.xmasGifts || 0) >= 1
+          ? `已解锁 ✓ · 已拆圣诞礼盒 ${d.xmasGifts} 次`
+          : '开启圣诞限定并拆开 1 次圣诞礼盒解锁',
     },
   ];
 }

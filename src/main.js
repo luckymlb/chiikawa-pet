@@ -34,6 +34,18 @@ import {
   saveDecideCustom,
 } from './pet/decideCard.js';
 import { createRemindersController } from './pet/reminders.js';
+import {
+  XMAS_ROAM_THEMES,
+  XMAS_SPRITES,
+  buildGlobeFlurryHtml,
+  buildSnowLayerHtml,
+  buildSnowMoundSvg,
+  getChristmasCountdown,
+  hasOpenedTodayAdvent,
+  loadAdventState,
+  normalizeXmasRoamTheme,
+  unwrapTodayAdventGift,
+} from './pet/christmas.js';
 import { PetAudio } from './pet/audio.js';
 import { createDesktopBridge } from './desktopBridge.js';
 
@@ -44,12 +56,15 @@ if (isDesktop) {
   document.body.classList.add('is-desktop');
 }
 
-const isPanelView =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('view') === 'panel';
+const viewParam =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('view')
+    : null;
 
-if (isPanelView) {
+if (viewParam === 'panel') {
   import('./panelView.js').then((m) => m.initPanelView(desktop));
+} else if (viewParam === 'ambient') {
+  import('./ambientView.js').then((m) => m.initAmbientView());
 } else {
   initPetApp();
 }
@@ -147,9 +162,10 @@ const btnGuideSkip = document.getElementById('btn-guide-skip');
 const btnGuideNext = document.getElementById('btn-guide-next');
 const btnGuideDone = document.getElementById('btn-guide-done');
 
-// Grouped 5-button dock & popovers
+// Grouped dock & popovers (5-button everyday / 4-button pure Christmas!)
 const playMenu = document.getElementById('play-menu');
 const treatMenu = document.getElementById('treat-menu');
+const xmasGiftMenu = document.getElementById('xmas-gift-menu');
 const toolsMenu = document.getElementById('tools-menu');
 const prefsMenu = document.getElementById('prefs-menu');
 
@@ -158,6 +174,33 @@ const btnDockTreat = document.getElementById('btn-dock-treat');
 const btnDockTools = document.getElementById('btn-dock-tools');
 const btnDockDiary = document.getElementById('btn-dock-diary');
 const btnDockPrefs = document.getElementById('btn-dock-prefs');
+
+const treatMenuLabel = document.getElementById('treat-menu-label');
+const treatNormalGrid = document.getElementById('treat-normal-grid');
+const treatXmasGrid = document.getElementById('treat-xmas-grid');
+
+const xmasGiftBadge = document.getElementById('xmas-gift-badge');
+const xmasGiftGreeting = document.getElementById('xmas-gift-greeting');
+const xmasGiftCount = document.getElementById('xmas-gift-count');
+const btnXmasGiftUnwrap = document.getElementById('btn-xmas-gift-unwrap');
+const btnXmasGiftTrio = document.getElementById('btn-xmas-gift-trio');
+
+const prefsMenuLabel = document.getElementById('prefs-menu-label');
+const prefsNormalSection = document.getElementById('prefs-normal-section');
+const prefsXmasSection = document.getElementById('prefs-xmas-section');
+const btnXmasPrefAmbient = document.getElementById('btn-xmas-pref-ambient');
+const btnXmasPrefSound = document.getElementById('btn-xmas-pref-sound');
+const iconXmasPrefSound = document.getElementById('icon-xmas-pref-sound');
+const lblXmasPrefSound = document.getElementById('lbl-xmas-pref-sound');
+const btnXmasPrefSize = document.getElementById('btn-xmas-pref-size');
+const badgeXmasPrefSize = document.getElementById('badge-xmas-pref-size');
+const btnXmasPrefOpacity = document.getElementById('btn-xmas-pref-opacity');
+const badgeXmasPrefOpacity = document.getElementById('badge-xmas-pref-opacity');
+const btnXmasPrefRoam = document.getElementById('btn-xmas-pref-roam');
+const badgeXmasPrefRoam = document.getElementById('badge-xmas-pref-roam');
+const btnXmasPrefLock = document.getElementById('btn-xmas-pref-lock');
+const badgeXmasPrefLock = document.getElementById('badge-xmas-pref-lock');
+const btnXmasExit = document.getElementById('btn-xmas-exit');
 
 const toolsFocusIdle = document.getElementById('tools-focus-idle');
 const toolsFocusRunning = document.getElementById('tools-focus-running');
@@ -201,6 +244,26 @@ const btnToggleDesk = document.getElementById('btn-toggle-desk');
 const playMenuLabel = document.getElementById('play-menu-label');
 const playRoamSection = document.getElementById('play-roam-section');
 const playDeskSection = document.getElementById('play-desk-section');
+const playXmasBar = document.getElementById('play-xmas-bar');
+const playXmasSpecial = document.getElementById('play-xmas-special');
+const xmasSpRoam = document.getElementById('xmas-sp-roam');
+const xmasSpDesk = document.getElementById('xmas-sp-desk');
+const btnXmasSpSnowy = document.getElementById('btn-xmas-sp-snowy');
+const btnXmasSpGlobe = document.getElementById('btn-xmas-sp-globe');
+const btnXmasSpCameo = document.getElementById('btn-xmas-sp-cameo');
+const btnXmasSpSleep = document.getElementById('btn-xmas-sp-sleep');
+const btnXmasSpWalk = document.getElementById('btn-xmas-sp-walk');
+const btnXmasSpTrio = document.getElementById('btn-xmas-sp-trio');
+const btnXmasSpHandoff = document.getElementById('btn-xmas-sp-handoff');
+const btnXmasSpDeskTrio = document.getElementById('btn-xmas-sp-desk-trio');
+const btnXmasSpFish = document.getElementById('btn-xmas-sp-fish');
+const btnXmasSpTea = document.getElementById('btn-xmas-sp-tea');
+const roamXmasStage = document.getElementById('roam-xmas-stage');
+const roamGlobeGlass = document.getElementById('roam-globe-glass');
+const roamXmasLights = document.getElementById('roam-xmas-lights');
+const roamXmasSnow = document.getElementById('roam-xmas-snow');
+const xmasGiftPill = document.getElementById('xmas-gift-pill');
+const btnXmasEnter = document.getElementById('btn-xmas-enter');
 
 const whatsnewCard = document.getElementById('whatsnew-card');
 const wnBadge = document.getElementById('wn-badge');
@@ -246,6 +309,9 @@ const state = {
   keySoundEnabled: Boolean(prefs.keySoundEnabled),
   deskMode: Boolean(prefs.deskMode),
   deskChar: prefs.deskChar || 'chiikawa',
+  christmasMode: Boolean(prefs.christmasMode),
+  xmasRoamTheme: normalizeXmasRoamTheme(prefs.xmasRoamTheme || 'snowy'),
+  xmasAmbientOverlay: Boolean(prefs.xmasAmbientOverlay),
   isDragging: false,
   guideTarget: null, // 'head' | 'belly' | null
   weeds: [], // active grass tufts for "🌿 一起拔草解压"
@@ -314,6 +380,22 @@ const deskStage = new DeskStage(deskStageRoot, {
   },
   onMouseMetric: () => {
     recordWorkerClick();
+  },
+  onTreeClick: (isLit) => {
+    markActivePlay();
+    if (isLit) {
+      audio.playTreeMusicBox();
+      renderer.spawnBurst('sparkle', 6, -42, -92);
+      say('🎄 圣诞树小星星亮起来啦♪', 1800);
+    } else {
+      say('🎄 轻轻调暗圣诞树灯啦', 1400);
+    }
+  },
+  onCocoaClick: () => {
+    markActivePlay();
+    audio.playJingleBell();
+    renderer.spawnBurst('heart', 4, 48, -76);
+    say('☕ 棉花糖热可可暖乎乎的～配姜饼人超香♪', 2000);
   },
   getOsIdleSecs: isDesktop ? () => desktop.getSystemIdleSecs() : null,
 });
@@ -446,6 +528,7 @@ function setDeskMode(enabled, playEntrance = true, notifyRust = true) {
     }
     wakeRenderLoop();
   }
+  applyChristmasUI();
   syncDockStateUI();
 }
 
@@ -521,7 +604,9 @@ function getWaterRemainingLabel() {
 }
 
 function syncDockStateUI() {
-  // Dock button open/active/dot indicators
+  const isXmas = Boolean(state.christmasMode);
+
+  // Dock button open/active/dot indicators & contextual titles
   btnDockPlay.classList.toggle('is-open', !playMenu.classList.contains('hidden'));
   btnDockTreat.classList.toggle('is-open', !treatMenu.classList.contains('hidden'));
   btnDockTools.classList.toggle('is-open', !toolsMenu.classList.contains('hidden'));
@@ -533,10 +618,21 @@ function syncDockStateUI() {
   );
   btnDockDiary.classList.toggle(
     'is-open',
-    activeExternalCard === 'diary' || !diaryCard.classList.contains('hidden')
+    isXmas
+      ? Boolean(xmasGiftMenu && !xmasGiftMenu.classList.contains('hidden'))
+      : activeExternalCard === 'diary' || !diaryCard.classList.contains('hidden')
   );
+  btnDockDiary.classList.toggle('has-dot', isXmas && !hasOpenedTodayAdvent());
   btnDockPrefs.classList.toggle('is-open', !prefsMenu.classList.contains('hidden'));
-  btnDockPrefs.classList.toggle('has-dot', Boolean(state.powerSave || updateInfo?.hasUpdate));
+  btnDockPrefs.classList.toggle(
+    'has-dot',
+    !isXmas && Boolean(state.powerSave || updateInfo?.hasUpdate)
+  );
+
+  btnDockPlay.title = t(isXmas ? '🎄 圣诞互动与场景' : '玩耍：拔草 / 喊小伙伴 / 做决定 / 抽签');
+  btnDockTreat.title = t(isXmas ? '🍪 圣诞冬日茶点' : '投喂零食');
+  btnDockDiary.title = t(isXmas ? '🎁 圣诞礼盒与合影' : '陪伴小本本 & 今日小事');
+  btnDockPrefs.title = t(isXmas ? '⭐ 圣诞设置' : '常用开关与大小');
 
   // Tools popover: Focus running vs idle + Ambience + Live Water / Off-work countdown pills
   const focusing = reminders.isFocusing();
@@ -600,19 +696,110 @@ function syncDockStateUI() {
     badgePrefLang.textContent = isTw ? '繁體' : '简体';
   }
 
-  // Desk Mode vs Classic Roam Mode UI sync
+  // Pure Christmas Special Edition vs Classic Everyday Play / Treat / Gift / Prefs Popovers
+  const rt = normalizeXmasRoamTheme(state.xmasRoamTheme);
   if (btnToggleDesk && playRoamSection && playDeskSection) {
     btnToggleDesk.classList.toggle('is-desk', state.deskMode);
-    btnToggleDesk.textContent = t(state.deskMode ? '🐾 自由漫步' : '⌨️ 工位模式');
-    const deskLabel =
-      state.deskChar === 'hachiware'
-        ? '⌨️ 小八工位'
-        : state.deskChar === 'usagi'
-          ? '⌨️ 乌萨奇工位'
-          : '⌨️ 吉伊工位';
-    playMenuLabel.textContent = t(state.deskMode ? deskLabel : '🎮 和吉伊玩');
-    playRoamSection.classList.toggle('hidden', state.deskMode);
-    playDeskSection.classList.toggle('hidden', !state.deskMode);
+    if (isXmas) {
+      btnToggleDesk.textContent = t(state.deskMode ? '🐾 自由漫步' : '⌨️ 圣诞工位');
+      playMenuLabel.textContent = t(state.deskMode ? '🎀 圣诞工位' : '🎄 圣诞互动');
+      playRoamSection.classList.add('hidden');
+      playDeskSection.classList.add('hidden');
+      playXmasBar?.classList.add('hidden');
+      playXmasSpecial?.classList.remove('hidden');
+      xmasSpRoam?.classList.toggle('hidden', state.deskMode);
+      xmasSpDesk?.classList.toggle('hidden', !state.deskMode);
+      btnXmasSpSnowy?.classList.toggle('is-on', rt === 'snowy');
+      btnXmasSpGlobe?.classList.toggle('is-on', rt === 'globe');
+    } else {
+      btnToggleDesk.textContent = t(state.deskMode ? '🐾 自由漫步' : '⌨️ 工位模式');
+      const deskLabel =
+        state.deskChar === 'hachiware'
+          ? '⌨️ 小八工位'
+          : state.deskChar === 'usagi'
+            ? '⌨️ 乌萨奇工位'
+            : '⌨️ 吉伊工位';
+      playMenuLabel.textContent = t(state.deskMode ? deskLabel : '🎮 和吉伊玩');
+      playRoamSection.classList.toggle('hidden', state.deskMode);
+      playDeskSection.classList.toggle('hidden', !state.deskMode);
+      playXmasBar?.classList.remove('hidden');
+      playXmasSpecial?.classList.add('hidden');
+    }
+  }
+
+  // Treat Popover: Pure Winter Christmas Treats vs Everyday Snacks
+  if (treatMenuLabel && treatNormalGrid && treatXmasGrid) {
+    treatMenuLabel.textContent = t(isXmas ? '🍪 圣诞冬日茶点' : '🍰 投喂零食');
+    treatNormalGrid.classList.toggle('hidden', isXmas);
+    treatXmasGrid.classList.toggle('hidden', !isXmas);
+  }
+
+  // Pure Christmas Gift Box Popover (#xmas-gift-menu)
+  if (xmasGiftMenu) {
+    const cd = getChristmasCountdown();
+    const adv = loadAdventState();
+    const openedToday = hasOpenedTodayAdvent();
+    if (xmasGiftBadge) xmasGiftBadge.textContent = t(cd.badge);
+    if (xmasGiftGreeting) xmasGiftGreeting.textContent = t(`🎄 ${cd.label}`);
+    if (xmasGiftCount) {
+      xmasGiftCount.textContent = t(
+        adv.lastItem && adv.openedDates.length > 0
+          ? `已拆 ${adv.openedDates.length} 次 · ${adv.lastItem}`
+          : `已拆圣诞惊喜：${adv.openedDates.length} 次`
+      );
+    }
+    if (btnXmasGiftUnwrap) {
+      btnXmasGiftUnwrap.textContent = t(
+        openedToday ? '🎁 再看今日圣诞惊喜' : '🎁 拆今日圣诞礼盒'
+      );
+    }
+  }
+
+  // Prefs Popover: Slim Pure-Christmas Settings vs Everyday Settings
+  if (prefsMenuLabel && prefsNormalSection && prefsXmasSection) {
+    prefsMenuLabel.textContent = t(isXmas ? '✨ 圣诞设置' : '⚙️ 快捷开关');
+    prefsNormalSection.classList.toggle('hidden', isXmas);
+    prefsXmasSection.classList.toggle('hidden', !isXmas);
+    if (isXmas) {
+      btnXmasPrefAmbient?.classList.toggle('is-on', state.xmasAmbientOverlay);
+      btnXmasPrefSound?.classList.toggle('is-on', soundOn);
+      if (iconXmasPrefSound) iconXmasPrefSound.textContent = soundOn ? '🔔' : '🔕';
+      if (lblXmasPrefSound) lblXmasPrefSound.textContent = t(soundOn ? '音效已开' : '圣诞音效');
+      if (badgeXmasPrefSize) {
+        badgeXmasPrefSize.textContent = t(SIZE_SHORT_LABELS[state.sizeKey] || SIZE_SHORT_LABELS.medium);
+      }
+      if (btnXmasPrefOpacity && badgeXmasPrefOpacity) {
+        btnXmasPrefOpacity.classList.toggle('is-on', state.opacityLevel !== '100');
+        badgeXmasPrefOpacity.textContent = `${state.opacityLevel}%`;
+      }
+      if (btnXmasPrefRoam && badgeXmasPrefRoam) {
+        btnXmasPrefRoam.classList.toggle('is-on', state.roamEnabled && !state.deskMode);
+        badgeXmasPrefRoam.textContent = t(
+          state.deskMode ? '工位中' : state.roamEnabled ? '开启' : '蹲角'
+        );
+      }
+      if (btnXmasPrefLock && badgeXmasPrefLock) {
+        btnXmasPrefLock.classList.toggle('is-on', state.locked);
+        badgeXmasPrefLock.textContent = t(state.locked ? '已锁' : '关');
+      }
+    }
+  }
+
+  if (xmasGiftPill) {
+    const showPill =
+      isXmas &&
+      !state.talking &&
+      !hasDockPopover() &&
+      !reminders.isFocusing() &&
+      state.weeds.length === 0 &&
+      !stageEl.classList.contains('has-guide') &&
+      !state.powerSave;
+    xmasGiftPill.classList.toggle('hidden', !showPill);
+    if (showPill) {
+      const cd = getChristmasCountdown();
+      xmasGiftPill.textContent = t(cd.badge);
+      xmasGiftPill.classList.toggle('has-unopened', !hasOpenedTodayAdvent());
+    }
   }
   if (btnPrefInputPerm && badgePrefInputPerm) {
     const showPerm = isDesktop && state.deskMode && !inputPermGranted;
@@ -646,6 +833,7 @@ if (prefs.keySoundEnabled === true) {
   audio.setKeySoundEnabled(true);
 }
 applyOpacityUI(state.opacityLevel);
+applyChristmasUI();
 reminders.syncWaterTimer(state.waterReminder);
 reminders.startOffworkMonitor();
 syncDockStateUI();
@@ -682,6 +870,9 @@ desktop.getInitialConfig().then((cfg) => {
   state.keySoundEnabled = Boolean(cfg.key_sound_enabled);
   state.deskMode = Boolean(cfg.desk_mode);
   state.deskChar = cfg.desk_char || 'chiikawa';
+  state.christmasMode = Boolean(cfg.christmas_mode);
+  state.xmasRoamTheme = normalizeXmasRoamTheme(cfg.xmas_roam_theme || 'snowy');
+  state.xmasAmbientOverlay = Boolean(cfg.xmas_ambient_overlay);
   if (cfg.lang === 'zh-TW' || cfg.lang === 'zh-CN') {
     setAppLang(cfg.lang, false);
   } else {
@@ -691,6 +882,7 @@ desktop.getInitialConfig().then((cfg) => {
   audio.setEnabled(Boolean(cfg.sound_enabled));
   audio.setKeySoundEnabled(state.keySoundEnabled);
   applyOpacityUI(state.opacityLevel);
+  applyChristmasUI();
   reminders.syncWaterTimer(state.waterReminder);
   syncDockStateUI();
   if (state.deskMode) {
@@ -707,10 +899,12 @@ function say(text, durationMs = 2000) {
   bubbleEl.textContent = t(text);
   bubbleEl.classList.remove('hidden');
   state.talking = true;
+  xmasGiftPill?.classList.add('hidden');
   clearTimeout(bubbleTimeout);
   bubbleTimeout = setTimeout(() => {
     bubbleEl.classList.add('hidden');
     state.talking = false;
+    syncDockStateUI();
   }, durationMs);
 }
 
@@ -1022,6 +1216,7 @@ function renderGuideStep(step) {
 
 function startOnboarding() {
   if (state.powerSave) setPowerSave(false);
+  if (state.christmasMode) setChristmasMode(false, true, true);
   if (state.deskMode) setDeskMode(false, false, true);
   guideResumeStep = -1;
   closeAllCards();
@@ -1211,12 +1406,37 @@ let downY = 0;
 let modeBeforeDrag = 'idle';
 let lastHeadClickMs = 0;
 
+function isPointOnXmasProp(clientX, clientY) {
+  if (!state.christmasMode) return false;
+  if (state.deskMode) {
+    return deskStage.hitTestXmasTree(clientX, clientY) || deskStage.hitTestXmasCocoa(clientX, clientY);
+  }
+  if (normalizeXmasRoamTheme(state.xmasRoamTheme) === 'snowy' && state.mode !== 'walk') {
+    const treeEl = roamXmasStage?.querySelector('.roam-snowy-tree-wrap');
+    const cocoaEl = roamXmasStage?.querySelector('.roam-snowy-cocoa-wrap');
+    for (const el of [treeEl, cocoaEl]) {
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isPointOnChiikawa(clientX, clientY) {
+  if (isPointOnXmasProp(clientX, clientY)) return true;
   const rect = canvasEl.getBoundingClientRect();
   const nx = (clientX - rect.left) / rect.width;
   const ny = (clientY - rect.top) / rect.height;
   if (state.deskMode) {
-    return nx >= 0.06 && nx <= 0.94 && ny >= 0.14 && ny <= 0.88;
+    const minX = state.christmasMode ? 0.02 : 0.06;
+    const maxX = state.christmasMode ? 0.98 : 0.94;
+    return nx >= minX && nx <= maxX && ny >= 0.12 && ny <= 0.88;
+  }
+  if (state.christmasMode) {
+    return nx >= 0.04 && nx <= 0.96 && ny >= 0.12 && ny <= 0.88;
   }
   return nx >= 0.2 && nx <= 0.8 && ny >= 0.2 && ny <= 0.86;
 }
@@ -1281,6 +1501,46 @@ function rewardHeadPet(isStroke = false) {
 function triggerDoubleClickSurprise() {
   markActivePlay();
   pokeCount = 0;
+  if (state.christmasMode) {
+    const xmasSurprises = [
+      () => {
+        if (normalizeXmasRoamTheme(state.xmasRoamTheme) === 'globe') {
+          triggerGlobeShake(true);
+          say('🔮 摇出一场漫天金色星雪啦♪', 2100);
+        } else {
+          setMode('celebrate', 4.4, '🔔 叮叮当♪ 祝你圣诞平安喜乐♪');
+          renderer.spawnBurst('sparkle', 7, 0, -104);
+          renderer.spawnBurst('heart', 4, 0, -96);
+          audio.playJingleBell();
+        }
+      },
+      () => {
+        if (state.roamEnabled) {
+          setMode('walk', 5.2, '🎁 抱着双份圣诞礼盒派送啦♪');
+          syncRustWalk();
+        } else {
+          setMode('happy', 4.4, '🎁 圣诞双份礼盒准备好啦♪');
+        }
+        renderer.spawnBurst('sparkle', 6, 0, -98);
+        audio.playJingleBell();
+      },
+      () => {
+        state.treat = 'gingerbread';
+        state.eatQuiet = false;
+        setMode('eat', 5.2, '🍪 偷偷啃一口糖霜姜饼人♪');
+        renderer.spawnBurst('heart', 4, 0, -96);
+        audio.playMunch();
+      },
+      () => {
+        triggerFriendCameo();
+      },
+      () => {
+        triggerXmasTrioCelebrate('🎄 叮咚！三小只圣诞彩蛋合影♪', false);
+      },
+    ];
+    xmasSurprises[Math.floor(Math.random() * xmasSurprises.length)]();
+    return;
+  }
   const surprises = [
     () => {
       setMode('celebrate', 4.4, '好耶!! 一起加油♪');
@@ -1433,7 +1693,18 @@ window.addEventListener('pointermove', (e) => {
       rapidShakeAccum = 0;
       shakeReversals = 0;
       lastShakeMs = now;
-      triggerBravePose('呀——!! 粉色讨伐棒出击!');
+      if (state.christmasMode) {
+        if (normalizeXmasRoamTheme(state.xmasRoamTheme) === 'globe') {
+          triggerGlobeShake(true);
+          say('🔮 摇出一场漫天金色星雪啦♪', 2000);
+        } else {
+          setMode('celebrate', 3.6, '🔔 叮叮当！摇响圣诞小铃铛啦♪');
+          renderer.spawnBurst('sparkle', 7, 0, -104);
+          audio.playJingleBell();
+        }
+      } else {
+        triggerBravePose('呀——!! 粉色讨伐棒出击!');
+      }
     }
   } else {
     rapidShakeAccum *= 0.88;
@@ -1452,6 +1723,9 @@ window.addEventListener('pointerup', (e) => {
     dragStarted = false;
     state.isDragging = false;
     canvasEl.classList.remove('is-lifted');
+    if (state.christmasMode && !state.deskMode && normalizeXmasRoamTheme(state.xmasRoamTheme) === 'globe') {
+      triggerGlobeShake(true);
+    }
     wakeRenderLoop();
     return;
   }
@@ -1461,6 +1735,14 @@ window.addEventListener('pointerup', (e) => {
 
   // Desk Worker Mode click interactions (tap keyboard -> type key! tap head -> healing petting hand! double-tap -> shift handoff!)
   if (state.deskMode) {
+    if (deskStage.hitTestXmasTree(e.clientX, e.clientY)) {
+      deskStage.toggleXmasTree();
+      return;
+    }
+    if (deskStage.hitTestXmasCocoa(e.clientX, e.clientY)) {
+      deskStage.sipXmasCocoa();
+      return;
+    }
     const rect = canvasEl.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
@@ -1493,6 +1775,44 @@ window.addEventListener('pointerup', (e) => {
     return;
   }
 
+  // Normal/Roam Mode: interactive Snowy Party tree & hot cocoa props + Snow Globe tap-to-shake!
+  if (state.christmasMode && !state.deskMode) {
+    const rt = normalizeXmasRoamTheme(state.xmasRoamTheme);
+    if (rt === 'snowy' && state.mode !== 'walk') {
+      const treeEl = roamXmasStage?.querySelector('.roam-snowy-tree-wrap');
+      const cocoaEl = roamXmasStage?.querySelector('.roam-snowy-cocoa-wrap');
+      const hitRect = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      };
+      if (hitRect(treeEl)) {
+        const isLit = treeEl.classList.toggle('is-lit');
+        if (isLit) {
+          audio.playTreeMusicBox();
+          renderer.spawnBurst('sparkle', 6, -54, -76);
+          say('🎄 雪地圣诞树小星星亮起来啦♪', 1800);
+        } else {
+          say('🎄 轻轻调暗圣诞树灯啦', 1400);
+        }
+        return;
+      }
+      if (hitRect(cocoaEl)) {
+        audio.playJingleBell();
+        renderer.spawnBurst('heart', 4, 54, -84);
+        say('☕ 雪地热可可配棉花糖，暖乎乎的♪', 1900);
+        return;
+      }
+    } else if (rt === 'globe') {
+      const rectG = canvasEl.getBoundingClientRect();
+      const nyG = (e.clientY - rectG.top) / rectG.height;
+      if (nyG < 0.25 || nyG > 0.72) {
+        triggerGlobeShake(true);
+        return;
+      }
+    }
+  }
+
   triggerSquish(0.85);
 
   if (state.powerSave) {
@@ -1522,7 +1842,13 @@ window.addEventListener('pointerup', (e) => {
 
   if (pokeCount >= 4) {
     pokeCount = 0;
-    triggerBravePose('呀——!! 不准欺负我！');
+    if (state.christmasMode) {
+      setMode('brave', 4.0, '😤 哼！再戳就不发圣诞礼物啦！');
+      renderer.spawnBurst('sparkle', 5, state.facing * 20, -76);
+      audio.playBraveSqueak();
+    } else {
+      triggerBravePose('呀——!! 不准欺负我！');
+    }
   } else if (pokeCount === 3) {
     setMode('cry', 5.2, isGuideActive() ? null : '哇…哇哇…别戳了…');
     audio.playCryWhimper();
@@ -1599,6 +1925,7 @@ desktop.onEdgeTurn((dir) => {
 function hideLocalCardsAndPopovers() {
   playMenu.classList.add('hidden');
   treatMenu.classList.add('hidden');
+  xmasGiftMenu?.classList.add('hidden');
   toolsMenu.classList.add('hidden');
   prefsMenu.classList.add('hidden');
   fortuneCard.classList.add('hidden');
@@ -1643,6 +1970,7 @@ function hasDockPopover() {
   return (
     !playMenu.classList.contains('hidden') ||
     !treatMenu.classList.contains('hidden') ||
+    Boolean(xmasGiftMenu && !xmasGiftMenu.classList.contains('hidden')) ||
     !toolsMenu.classList.contains('hidden') ||
     !prefsMenu.classList.contains('hidden')
   );
@@ -1746,7 +2074,13 @@ function refreshVirtualHover() {
   const cx = nx * window.innerWidth;
   const cy = ny * window.innerHeight;
   const hit = document.elementFromPoint(cx, cy);
-  const btn = hit ? hit.closest('button') : null;
+  let btn = hit ? hit.closest('button') : null;
+  if (!btn && state.deskMode && deskStage.hitTestXmasTree(cx, cy)) {
+    btn = deskStage.xmasTreeBtn;
+  }
+  if (!btn && state.deskMode && deskStage.hitTestXmasCocoa(cx, cy)) {
+    btn = deskStage.xmasCocoaBtn;
+  }
   setVirtualHovered(btn);
 }
 
@@ -1810,6 +2144,10 @@ function toggleDockPopover(popoverEl) {
   const willOpen = popoverEl.classList.contains('hidden');
   closeAllCards();
   if (willOpen) {
+    // Dismiss any stale toast speech bubble so taller popovers (especially in Mini size) are never overlapped
+    clearTimeout(bubbleTimeout);
+    bubbleEl.classList.add('hidden');
+    state.talking = false;
     popoverEl.classList.remove('hidden');
     syncDockStateUI();
     updateOverlayLock();
@@ -1833,7 +2171,7 @@ function triggerPose(poseKey) {
   } else if (p === 'study') {
     setMode('study', 55, '嗯…认真复习除草检定5级！');
   } else if (p === 'sleep') {
-    setMode('sleep', 75, '呼…打个小盹 zZz');
+    setMode('sleep', 75, state.christmasMode ? '😴 戴着大圣诞帽趴着打盹 zZz' : '呼…打个小盹 zZz');
   } else if (p === 'cry') {
     setMode('cry', 5.0, '哇…哇哇…好委屈…');
     audio.playCryWhimper();
@@ -1870,11 +2208,19 @@ function triggerFriendCameo(forcedWho = null, shouldCloseCards = true) {
   };
   trackDiary('cameos', 1);
   if (who === 'hachiware') {
-    setMode('happy', 5.2, '📸 小八来贴贴合照啦♪');
+    setMode(
+      'happy',
+      5.2,
+      state.christmasMode ? '🎄 圣诞小八来贴贴过节啦♪' : '📸 小八来贴贴合照啦♪'
+    );
     renderer.spawnBurst('heart', 4, 16, -98);
     renderer.spawnBurst('sparkle', 5, 22, -96);
   } else {
-    setMode('celebrate', 4.6, '🍮 乌萨奇：呀哈!! 送布丁♪');
+    setMode(
+      'celebrate',
+      4.6,
+      state.christmasMode ? '🎁 垂耳圣诞乌萨奇：呀哈!! 圣诞快乐♪' : '🍮 乌萨奇：呀哈!! 送布丁♪'
+    );
     renderer.spawnBurst('sparkle', 7, 26, -104);
     renderer.spawnBurst('heart', 4, 20, -96);
   }
@@ -1890,12 +2236,19 @@ function feedTreat(treatKey) {
     deskStage.triggerFeedTreat(treatKey);
     return;
   }
-  const labels = {
-    cake: '草莓奶油蛋糕♪ 嚼嚼…',
-    gingerbread: '脆脆姜饼人♪ 嗯！',
-    milk: '咕嘟咕嘟…暖呼呼♪',
-    ramen: '吸溜吸溜…郎拉面太香了！',
-  };
+  const labels = state.christmasMode
+    ? {
+        cake: '🍰 圣诞草莓糕好甜呀♪',
+        gingerbread: '🍪 糖霜姜饼人脆脆甜甜♪',
+        milk: '☕ 棉花糖热可可暖呼呼♪',
+        ramen: '🍜 冬夜吸溜热拉面太幸福啦♪',
+      }
+    : {
+        cake: '草莓奶油蛋糕♪ 嚼嚼…',
+        gingerbread: '脆脆姜饼人♪ 嗯！',
+        milk: '咕嘟咕嘟…暖呼呼♪',
+        ramen: '吸溜吸溜…郎拉面太香了！',
+      };
   state.treat = treatKey;
   state.eatQuiet = false;
   closeAllCards();
@@ -1989,7 +2342,10 @@ function openDiaryCard(initialTab = activeDiaryTab) {
 
   renderTodoList();
   switchDiaryTab(initialTab);
-  openExternalOrFallbackCard('diary', diaryCard, { offworkTime: state.offworkTime });
+  openExternalOrFallbackCard('diary', diaryCard, {
+    offworkTime: state.offworkTime,
+    tab: activeDiaryTab,
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2139,6 +2495,30 @@ function handleWhatsNewTryAction(type, pageIndex = 0) {
     openDiaryCard('stats');
   } else if (type === 'whatsnew-try-opacity') {
     cycleOpacityPref();
+  } else if (type === 'whatsnew-try-xmas') {
+    setChristmasMode(true, false, true);
+  } else if (type === 'whatsnew-try-xmas-style') {
+    const wasDesk = state.deskMode;
+    const nextRoam = state.xmasRoamTheme === 'globe' ? 'snowy' : 'globe';
+    setChristmasRoamTheme(nextRoam, true);
+    if (wasDesk && isDesktop) {
+      clearTimeout(wnReopenTimer);
+      wnReopenTimer = setTimeout(() => {
+        openWhatsNewTour(lastWnFromVersion, pageIndex);
+      }, 170);
+    }
+  } else if (type === 'whatsnew-try-xmas-desk') {
+    setChristmasMode(true, true, true);
+    ensureDeskForTour(pageIndex, false, () => {
+      audio.playJingleBell();
+      deskStage.triggerCheer('🎄 圣诞工位准备就绪！一起过节吧♪', '圣诞!');
+    });
+  } else if (type === 'whatsnew-try-xmas-ambient') {
+    toggleChristmasAmbient();
+  } else if (type === 'whatsnew-try-xmas-gift') {
+    triggerXmasGiftUnwrap(false);
+  } else if (type === 'whatsnew-try-xmas-trio') {
+    triggerXmasTrioCelebrate(null, false);
   } else if (type === 'whatsnew-open-fortune') {
     markCurrentVersionSeen();
     openDailyFortune(false);
@@ -2242,7 +2622,7 @@ function setWaterReminder(enabled) {
 // Gentle low-CPU midnight auto-checkin ticker (reminders run inside ./pet/reminders.js)
 setInterval(() => {
   touchDiaryToday();
-  if (!toolsMenu.classList.contains('hidden')) {
+  if (state.christmasMode || !toolsMenu.classList.contains('hidden')) {
     syncDockStateUI();
   }
 }, 60000);
@@ -2327,9 +2707,244 @@ async function handleManualUpdateCheck() {
   }
 }
 
+function triggerGlobeShake(withLine = false) {
+  if (
+    !state.christmasMode ||
+    state.deskMode ||
+    normalizeXmasRoamTheme(state.xmasRoamTheme) !== 'globe'
+  ) {
+    return;
+  }
+  audio.playJingleBell();
+  if (roamGlobeGlass && roamXmasStage) {
+    clearTimeout(roamGlobeGlass._shakeTimer);
+    roamXmasStage.classList.remove('is-globe-shaking');
+    roamGlobeGlass.classList.remove('is-flurry');
+    void roamGlobeGlass.offsetWidth;
+    roamXmasStage.classList.add('is-globe-shaking');
+    roamGlobeGlass.classList.add('is-flurry');
+    roamGlobeGlass._shakeTimer = setTimeout(() => {
+      roamXmasStage.classList.remove('is-globe-shaking');
+      roamGlobeGlass.classList.remove('is-flurry');
+    }, 3200);
+  }
+  renderer.spawnBurst('sparkle', 8, 0, -92);
+  if (withLine) {
+    say('❄️ 摇一摇水晶球！下起亮晶晶的大雪啦✨', 2000);
+  }
+}
+
+function renderRoamXmasStage(on, roamTheme) {
+  if (!roamXmasStage || !roamGlobeGlass) return;
+  const showRoam = on && !state.deskMode;
+  roamXmasStage.classList.toggle('hidden', !showRoam);
+  roamGlobeGlass.classList.toggle('hidden', !(showRoam && roamTheme === 'globe'));
+  if (!showRoam) return;
+
+  if (roamXmasStage.dataset.theme !== roamTheme) {
+    roamXmasStage.dataset.theme = roamTheme;
+    if (roamTheme === 'globe') {
+      roamXmasStage.innerHTML = `
+        <img class="roam-globe-img" src="${XMAS_SPRITES.snowglobe_stage}" alt="" draggable="false" />
+      `;
+      if (!roamGlobeGlass.innerHTML) {
+        roamGlobeGlass.innerHTML = buildGlobeFlurryHtml();
+      }
+    } else {
+      // Normal Set ① (Default): ❄️ 雪地圣诞派对 (1:1 Prototype D bottom-right snowdrift island!)
+      roamXmasStage.innerHTML = `
+        <div class="roam-snowy-wrap">
+          ${buildSnowMoundSvg()}
+          <div class="roam-snowy-tree-wrap is-lit">
+            <img class="roam-snowy-tree" src="${XMAS_SPRITES.plush_tree}" alt="" draggable="false" />
+            <span class="xt-star-aura" aria-hidden="true"></span>
+          </div>
+          <div class="roam-snowy-cocoa-wrap">
+            <img class="roam-snowy-cocoa" src="${XMAS_SPRITES.cocoa_mug}" alt="" draggable="false" />
+          </div>
+          <img class="roam-snowy-gifts" src="${XMAS_SPRITES.gift_pile}" alt="" draggable="false" />
+        </div>
+      `;
+    }
+  }
+}
+
+function applyChristmasUI() {
+  const on = Boolean(state.christmasMode);
+  const rt = normalizeXmasRoamTheme(state.xmasRoamTheme);
+  const activeDock = state.deskMode ? 'garland' : rt;
+
+  stageEl.classList.toggle('is-xmas', on);
+  stageEl.classList.toggle('xmas-scene-globe', on && !state.deskMode && rt === 'globe');
+  stageEl.classList.toggle('xmas-roam-snowy', on && !state.deskMode && rt === 'snowy');
+  stageEl.classList.toggle('xmas-dock-globe', on && activeDock === 'globe');
+  stageEl.classList.toggle('xmas-dock-snowy', on && activeDock === 'snowy');
+  stageEl.classList.toggle('xmas-dock-garland', on && activeDock === 'garland');
+
+  renderRoamXmasStage(on, rt);
+
+  if (roamXmasLights) {
+    roamXmasLights.classList.add('hidden');
+  }
+  if (roamXmasSnow) {
+    const showSnow = on && !state.deskMode && !state.powerSave && rt !== 'globe';
+    if (showSnow && !roamXmasSnow.innerHTML) {
+      roamXmasSnow.innerHTML = buildSnowLayerHtml(12);
+    }
+    roamXmasSnow.classList.toggle('hidden', !showSnow);
+  }
+  deskStage.setChristmasTheme(on);
+  renderer.render(state);
+  syncDockStateUI();
+}
+
+function setChristmasMode(enabled, silent = false, syncRust = true) {
+  markActivePlay();
+  const turningOn = Boolean(enabled) && !state.christmasMode;
+  const changed = Boolean(enabled) !== state.christmasMode;
+  state.christmasMode = Boolean(enabled);
+  if (turningOn && state.powerSave) {
+    setPowerSave(false);
+  }
+  if (changed && hasDockPopover()) {
+    closeAllCards(false);
+  }
+  if (turningOn && !state.powerSave) {
+    state.xmasAmbientOverlay = true;
+    if (syncRust) desktop.setXmasAmbientOverlay(true);
+  } else if (!state.christmasMode && state.xmasAmbientOverlay) {
+    state.xmasAmbientOverlay = false;
+    if (syncRust) desktop.setXmasAmbientOverlay(false);
+  }
+  savePrefs({
+    christmasMode: state.christmasMode,
+    xmasRoamTheme: state.xmasRoamTheme,
+    xmasAmbientOverlay: state.xmasAmbientOverlay,
+  });
+  applyChristmasUI();
+  if (syncRust) {
+    desktop.syncState({
+      christmas_mode: state.christmasMode,
+      xmas_roam_theme: state.xmasRoamTheme,
+      xmas_ambient_overlay: state.xmasAmbientOverlay,
+    });
+  }
+  if (!silent) {
+    if (state.christmasMode) {
+      const cd = getChristmasCountdown();
+      renderer.spawnBurst('sparkle', 7, 0, -98);
+      audio.playJingleBell();
+      say(`🎄 圣诞特辑已开启！${cd.label}`, 2400);
+    } else {
+      say('🌿 已回到日常版吉伊♪', 1600);
+    }
+  }
+}
+
+function setChristmasRoamTheme(theme, syncRust = true) {
+  markActivePlay();
+  state.christmasMode = true;
+  state.xmasRoamTheme = normalizeXmasRoamTheme(theme);
+  if (state.deskMode) {
+    setDeskMode(false, true, syncRust);
+  }
+  savePrefs({ christmasMode: true, xmasRoamTheme: state.xmasRoamTheme });
+  applyChristmasUI();
+  if (syncRust) {
+    desktop.syncState({ christmas_mode: true, xmas_roam_theme: state.xmasRoamTheme });
+  }
+  const meta = XMAS_ROAM_THEMES[state.xmasRoamTheme] || XMAS_ROAM_THEMES.snowy;
+  if (state.xmasRoamTheme === 'globe') {
+    triggerGlobeShake(false);
+    say(`🔮 已切换「${meta.label}」拖动或轻点就能摇雪♪`, 2200);
+  } else {
+    renderer.spawnBurst('sparkle', 7, 0, -96);
+    audio.playJingleBell();
+    say(`❄️ 已切换「${meta.label}」和小伙伴在雪地过圣诞♪`, 2000);
+  }
+}
+
+function enterChristmasDesk(syncRust = true) {
+  markActivePlay();
+  state.christmasMode = true;
+  if (!state.deskMode) {
+    setDeskMode(true, true, syncRust);
+  }
+  savePrefs({ christmasMode: true });
+  applyChristmasUI();
+  if (syncRust) {
+    desktop.syncState({ christmas_mode: true });
+  }
+  renderer.spawnBurst('sparkle', 7, 0, -96);
+  audio.playJingleBell();
+  say('🎀 已切换「松枝热可可圣诞工位」一起敲键盘吧♪', 2000);
+}
+
+async function toggleChristmasAmbient(forcedValue, syncRust = true) {
+  markActivePlay();
+  const next = typeof forcedValue === 'boolean' ? forcedValue : !state.xmasAmbientOverlay;
+  state.xmasAmbientOverlay = next;
+  if (next && !state.christmasMode) {
+    state.christmasMode = true;
+  }
+  savePrefs({
+    christmasMode: state.christmasMode,
+    xmasAmbientOverlay: state.xmasAmbientOverlay,
+  });
+  applyChristmasUI();
+  if (syncRust) {
+    await desktop.setXmasAmbientOverlay(next);
+  }
+  if (next) {
+    audio.playJingleBell();
+    say('✨ 桌面顶部彩灯与飘雪已开启♪', 2200);
+  } else {
+    say('已收起桌面全局彩灯浮层', 1500);
+  }
+}
+
+function triggerXmasTrioCelebrate(customMsg = null, shouldCloseCards = true) {
+  markActivePlay();
+  if (shouldCloseCards) closeAllCards();
+  if (state.powerSave) setPowerSave(false);
+  stopWeedingGame(false);
+  audio.playXmasChime();
+  const msg = customMsg || '🎄 吉伊、小八、乌萨奇祝你圣诞快乐呀♪';
+  if (state.deskMode) {
+    deskStage.triggerXmasTrioCelebrate(5000);
+    say(msg, 3400);
+  } else {
+    state.cameo = { who: 'xmas_trio', elapsed: 0, duration: 5.2 };
+    setMode('celebrate', 5.2, msg);
+    renderer.spawnBurst('sparkle', 9, 0, -104);
+    renderer.spawnBurst('heart', 5, 0, -96);
+    wakeRenderLoop();
+  }
+}
+
+function triggerXmasGiftUnwrap(shouldCloseCards = true) {
+  markActivePlay();
+  if (shouldCloseCards) closeAllCards();
+  if (!state.christmasMode) {
+    setChristmasMode(true, true, true);
+  }
+  const res = unwrapTodayAdventGift();
+  if (!res.alreadyOpened) {
+    trackDiary('xmasGifts', 1);
+  }
+  syncDockStateUI();
+  if (res.triggerTrio) {
+    triggerXmasTrioCelebrate(`${res.prize.icon} ${res.prize.msg}`, shouldCloseCards);
+  } else {
+    audio.playXmasChime();
+    celebratePet(`${res.prize.icon} ${res.prize.msg}`, 3.8, '礼物!');
+  }
+}
+
 function setPowerSave(enabled) {
   state.powerSave = Boolean(enabled);
   savePrefs({ powerSave: state.powerSave });
+  applyChristmasUI();
   syncDockStateUI();
   if (state.deskMode) {
     deskStage.setPowerSave(state.powerSave);
@@ -2394,6 +3009,10 @@ btnDockTools.addEventListener('click', () => {
   }
 });
 btnDockDiary.addEventListener('click', () => {
+  if (state.christmasMode && xmasGiftMenu) {
+    toggleDockPopover(xmasGiftMenu);
+    return;
+  }
   if (activeExternalCard === 'diary' || !diaryCard.classList.contains('hidden')) {
     closeAllCards();
   } else {
@@ -2440,6 +3059,129 @@ playMenu.querySelectorAll('[data-pose]').forEach((btn) => {
   btn.addEventListener('click', () => triggerPose(btn.dataset.pose));
 });
 
+// 🎄 Everyday 1-click entry + Pure Christmas Special Popover Listeners
+if (btnXmasEnter) {
+  btnXmasEnter.addEventListener('click', () => {
+    setChristmasMode(true);
+  });
+}
+if (btnXmasSpSnowy) {
+  btnXmasSpSnowy.addEventListener('click', () => {
+    closeAllCards();
+    setChristmasRoamTheme('snowy');
+  });
+}
+if (btnXmasSpGlobe) {
+  btnXmasSpGlobe.addEventListener('click', () => {
+    closeAllCards();
+    setChristmasRoamTheme('globe');
+  });
+}
+if (btnXmasSpCameo) {
+  btnXmasSpCameo.addEventListener('click', () => {
+    triggerFriendCameo();
+  });
+}
+if (btnXmasSpSleep) {
+  btnXmasSpSleep.addEventListener('click', () => {
+    triggerPose('sleep');
+  });
+}
+if (btnXmasSpWalk) {
+  btnXmasSpWalk.addEventListener('click', () => {
+    markActivePlay();
+    closeAllCards();
+    if (state.powerSave) setPowerSave(false);
+    if (!state.roamEnabled) {
+      state.roamEnabled = true;
+      savePrefs({ roamEnabled: true });
+      desktop.syncState({ roam_enabled: true });
+    }
+    setMode('walk', 9.5, '🎁 抱着圣诞礼盒去派送啦♪');
+    syncRustWalk();
+    audio.playJingleBell();
+    syncDockStateUI();
+  });
+}
+if (btnXmasSpTrio) {
+  btnXmasSpTrio.addEventListener('click', () => {
+    triggerXmasTrioCelebrate(null, true);
+  });
+}
+if (btnXmasSpHandoff) {
+  btnXmasSpHandoff.addEventListener('click', () => {
+    closeAllCards();
+    if (!state.deskMode) setDeskMode(true, false, true);
+    deskStage.triggerShiftHandoff();
+  });
+}
+if (btnXmasSpDeskTrio) {
+  btnXmasSpDeskTrio.addEventListener('click', () => {
+    triggerXmasTrioCelebrate(null, true);
+  });
+}
+if (btnXmasSpFish) {
+  btnXmasSpFish.addEventListener('click', () => {
+    closeAllCards();
+    if (!state.deskMode) setDeskMode(true, false, true);
+    deskStage.triggerSlackFish(true);
+  });
+}
+if (btnXmasSpTea) {
+  btnXmasSpTea.addEventListener('click', () => {
+    closeAllCards();
+    if (!state.deskMode) setDeskMode(true, false, true);
+    deskStage.triggerTeaBreak(true);
+  });
+}
+
+// 🎁 Pure Christmas Gift Box Popover (#xmas-gift-menu) & Top-Right Pill
+if (btnXmasGiftUnwrap) {
+  btnXmasGiftUnwrap.addEventListener('click', () => {
+    triggerXmasGiftUnwrap(true);
+  });
+}
+if (btnXmasGiftTrio) {
+  btnXmasGiftTrio.addEventListener('click', () => {
+    triggerXmasTrioCelebrate(null, true);
+  });
+}
+if (xmasGiftPill) {
+  xmasGiftPill.addEventListener('pointerdown', (e) => e.stopPropagation());
+  xmasGiftPill.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerXmasGiftUnwrap(true);
+  });
+}
+
+// ⭐ Slim Pure-Christmas Settings Popover (#prefs-xmas-section)
+if (btnXmasPrefAmbient) {
+  btnXmasPrefAmbient.addEventListener('click', () => {
+    toggleChristmasAmbient();
+  });
+}
+if (btnXmasPrefSound) {
+  btnXmasPrefSound.addEventListener('click', () => {
+    toggleSound();
+  });
+}
+if (btnXmasPrefRoam) {
+  btnXmasPrefRoam.addEventListener('click', () => {
+    if (state.deskMode) {
+      closeAllCards();
+      setDeskMode(false, true, true);
+      return;
+    }
+    toggleRoam();
+  });
+}
+if (btnXmasExit) {
+  btnXmasExit.addEventListener('click', () => {
+    closeAllCards();
+    setChristmasMode(false);
+  });
+}
+
 // 🍰 Treat Popover items
 treatMenu.querySelectorAll('[data-treat]').forEach((btn) => {
   btn.addEventListener('click', () => feedTreat(btn.dataset.treat));
@@ -2484,21 +3226,57 @@ btnPrefVersion.addEventListener('click', () => openWhatsNewTour(null));
 if (btnPrefKeySound) {
   btnPrefKeySound.addEventListener('click', () => toggleKeySound());
 }
+async function toggleLockPref() {
+  markActivePlay();
+  const next = !state.locked;
+  if (isDesktop) {
+    await desktop.setClickThrough(next);
+  } else {
+    state.locked = next;
+    syncDockStateUI();
+    say(next ? '防误触锁定中（再点解锁）' : '解除锁定啦♪', 1600);
+  }
+}
+
+async function cycleSizePresetUI() {
+  markActivePlay();
+  // Collapse side panel cleanly first so the window resizes cleanly to the new base preset
+  closeAllCards();
+  const next = await desktop.cycleSizePreset();
+  if (next) {
+    state.sizeKey = next;
+  } else {
+    const order = ['small', 'medium', 'large'];
+    state.sizeKey = order[(order.indexOf(state.sizeKey) + 1) % order.length];
+  }
+  savePrefs({ sizeKey: state.sizeKey });
+  syncDockStateUI();
+  // Explicitly refresh scale after window resize (guards against Windows WebView2 delayed ResizeObserver)
+  const syncVisualScale = () => {
+    renderer.resize();
+    deskStage._syncScale();
+    wakeRenderLoop();
+  };
+  syncVisualScale();
+  setTimeout(syncVisualScale, 120);
+  setTimeout(syncVisualScale, 280);
+  say(`📐 已切换为${SIZE_LABELS[state.sizeKey] || '经典'}`, 1400);
+}
+
 if (btnPrefOpacity) {
   btnPrefOpacity.addEventListener('click', () => cycleOpacityPref());
 }
+if (btnXmasPrefOpacity) {
+  btnXmasPrefOpacity.addEventListener('click', () => cycleOpacityPref());
+}
 if (btnPrefLock) {
-  btnPrefLock.addEventListener('click', async () => {
-    markActivePlay();
-    const next = !state.locked;
-    if (isDesktop) {
-      await desktop.setClickThrough(next);
-    } else {
-      state.locked = next;
-      syncDockStateUI();
-      say(next ? '防误触锁定中（再点解锁）' : '解除锁定啦♪', 1600);
-    }
-  });
+  btnPrefLock.addEventListener('click', () => toggleLockPref());
+}
+if (btnXmasPrefLock) {
+  btnXmasPrefLock.addEventListener('click', () => toggleLockPref());
+}
+if (btnXmasPrefSize) {
+  btnXmasPrefSize.addEventListener('click', () => cycleSizePresetUI());
 }
 if (btnPrefUpdate) {
   btnPrefUpdate.addEventListener('click', () => handleManualUpdateCheck());
@@ -2529,30 +3307,7 @@ if (btnPrefLang) {
     say(next === 'zh-TW' ? '🌐 已切換為繁體中文♪' : '🌐 已切换为简体中文♪', 1600);
   });
 }
-btnPrefSize.addEventListener('click', async () => {
-  markActivePlay();
-  // Collapse side panel cleanly first so the window resizes cleanly to the new base preset
-  closeAllCards();
-  const next = await desktop.cycleSizePreset();
-  if (next) {
-    state.sizeKey = next;
-  } else {
-    const order = ['small', 'medium', 'large'];
-    state.sizeKey = order[(order.indexOf(state.sizeKey) + 1) % order.length];
-  }
-  savePrefs({ sizeKey: state.sizeKey });
-  syncDockStateUI();
-  // Explicitly refresh scale after window resize (guards against Windows WebView2 delayed ResizeObserver)
-  const syncVisualScale = () => {
-    renderer.resize();
-    deskStage._syncScale();
-    wakeRenderLoop();
-  };
-  syncVisualScale();
-  setTimeout(syncVisualScale, 120);
-  setTimeout(syncVisualScale, 280);
-  say(`📐 已切换为${SIZE_LABELS[state.sizeKey] || '经典'}`, 1400);
-});
+btnPrefSize.addEventListener('click', () => cycleSizePresetUI());
 
 // 📓 Diary Tabs, Badge Progress & Daily 3-Item Todos
 tabDiaryStats.addEventListener('click', () => switchDiaryTab('stats'));
@@ -2742,6 +3497,24 @@ desktop.onCommand((cmd, payload) => {
       if (state.deskMode) {
         deskStage.triggerOffworkKick(true);
       }
+      break;
+    case 'xmas-mode':
+      setChristmasMode(Boolean(payload), false, false);
+      break;
+    case 'xmas-ambient':
+      toggleChristmasAmbient(Boolean(payload), false);
+      break;
+    case 'xmas-roam-theme':
+      setChristmasRoamTheme(String(payload || 'snowy'), false);
+      break;
+    case 'xmas-desk-theme':
+      enterChristmasDesk(false);
+      break;
+    case 'xmas-gift':
+      triggerXmasGiftUnwrap();
+      break;
+    case 'xmas-trio':
+      triggerXmasTrioCelebrate();
       break;
     case 'pose':
       triggerPose(payload);

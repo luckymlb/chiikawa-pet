@@ -1,4 +1,10 @@
 import { t } from '../i18n.js';
+import {
+  XMAS_SPRITES,
+  buildSnowLayerHtml,
+  getXmasDeskSpriteOverride,
+  getXmasDeskStandSprite,
+} from './christmas.js';
 import chiikawaIdle from '../assets/sprites/desk/chiikawa_idle.png';
 import chiikawaWork from '../assets/sprites/desk/chiikawa_work.png';
 import chiikawaEffort from '../assets/sprites/desk/chiikawa_effort.png';
@@ -255,6 +261,15 @@ function buildKeyboardSvg() {
     row.forEach((label, idx) => {
       const w = (weights[idx] / sumW) * usableW;
       const isAccent = label === 'ESC' || label === '↵' || label === 'SPACE' || label === '⌫';
+      const isXmasEdge =
+        label === 'ESC' ||
+        label === 'TAB' ||
+        label === 'A' ||
+        label === 'Z' ||
+        label === '⌫' ||
+        label === 'P' ||
+        label === '↵' ||
+        label === '→';
       const keyId = `k-${rIdx}-${idx}`;
       const centerX = cx + w / 2;
       const centerY = y + rowH / 2;
@@ -263,7 +278,7 @@ function buildKeyboardSvg() {
       const displayText =
         label === 'SPACE' ? '' : label.length > 2 ? label.slice(0, 1) : label;
       keysSvg += `
-        <g id="${keyId}" class="kb-key${isAccent ? ' is-accent' : ''}" data-key="${label}">
+        <g id="${keyId}" class="kb-key${isAccent ? ' is-accent' : ''}${isXmasEdge ? ' is-xmas-edge' : ''}" data-key="${label}">
           <rect x="${cx.toFixed(1)}" y="${(y + 1.2).toFixed(1)}" width="${w.toFixed(1)}" height="${rowH.toFixed(1)}" rx="2.3" class="kb-cap-side" />
           <rect x="${cx.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${rowH.toFixed(1)}" rx="2.3" class="kb-cap-top" />
           ${
@@ -288,11 +303,34 @@ function buildKeyboardSvg() {
         <path d="M33 8.8 C33.5 5.2 36.8 3 41 3 L201 3 C205.2 3 208.5 5.2 209 8.8 L212 48.5 C212.4 53 209 56.2 204.5 56.2 L37.5 56.2 C33 56.2 29.6 53 30 48.5 Z" class="kb-deck" />
         <path d="M36 8.5 L206 8.5 L208.5 52 L33.5 52 Z" class="kb-well" />
         ${keysSvg}
+        <!-- Christmas Mode Exclusive: Fluffy Snowdrifts & Hand-Drawn Holly Corners on Keyboard -->
+        <g class="kb-xmas-decor">
+          <!-- Bottom-left & bottom-right snow piles on keyboard edge -->
+          <path d="M30 51 C36 47.5 44 48 50 51.5 C55 54 62 52 68 55.2 L38 56.5 C33 56.5 29.8 54 30 51 Z" fill="#FFFDF9" stroke="#4A342B" stroke-width="1.6" stroke-linejoin="round" />
+          <path d="M174 55.2 C180 51.8 188 53.5 194 50.8 C200 47.5 208 48.2 212 51.5 C212.2 54.4 209 56.5 204 56.5 Z" fill="#FFFDF9" stroke="#4A342B" stroke-width="1.6" stroke-linejoin="round" />
+          <!-- Top-left holly sprig -->
+          <path d="M33 7.5 C27.5 5 25 7.5 26.8 11 C29.5 11.4 31.8 10 33 7.5 Z" fill="#6F9D63" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M33 7.5 C33 3 36.5 1.8 39 4.2 C38.5 7 36 8.2 33 7.5 Z" fill="#82B174" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="33" cy="8.2" r="2.1" fill="#D45B64" stroke="#4A342B" stroke-width="1.3" />
+          <!-- Top-right holly sprig -->
+          <path d="M209 7.5 C214.5 5 217 7.5 215.2 11 C212.5 11.4 210.2 10 209 7.5 Z" fill="#6F9D63" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M209 7.5 C209 3 205.5 1.8 203 4.2 C203.5 7 206 8.2 209 7.5 Z" fill="#82B174" stroke="#4A342B" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="209" cy="8.2" r="2.1" fill="#D45B64" stroke="#4A342B" stroke-width="1.3" />
+        </g>
       </g>
 
-      <!-- Matching Pastel Mouse snugly on the Right (Natural desk layout!) -->
+      <!-- Matching Pastel Mouse snugly on the Right (Switches to Candy-Cane Striped Mouse in Christmas Mode!) -->
+      <defs>
+        <clipPath id="xmas-mouse-clip">
+          <rect x="222" y="25" width="24" height="32" rx="11.5" />
+        </clipPath>
+      </defs>
       <g id="desk-mouse-svg" class="desk-mouse-g">
         <rect x="221" y="24" width="26" height="34" rx="12.5" class="mouse-body" />
+        <g class="mouse-xmas-stripes" clip-path="url(#xmas-mouse-clip)">
+          <rect x="221" y="24" width="26" height="34" fill="#FFFDF7" />
+          <path d="M214 34 L250 20 M214 45 L250 31 M214 56 L250 42 M220 64 L254 50" stroke="#D45B64" stroke-width="4.4" stroke-linecap="round" />
+        </g>
         <path d="M222.5 38 C227.5 40 240.5 40 245.5 38" stroke="#3E2C26" stroke-width="1.9" stroke-linecap="round" />
         <line x1="234" y1="25" x2="234" y2="39" stroke="#3E2C26" stroke-width="1.9" />
         <path id="mouse-btn-l" d="M222.5 37.5 L222.5 33.5 C222.5 28.2 227 25.2 233.2 25.2 L233.2 38.5 Z" class="mouse-btn" />
@@ -346,6 +384,10 @@ export class DeskStage {
     this.busySequence = false;
     this.powerSave = false;
     this.focusActive = false;
+    this.christmasMode = false;
+    this.xmasTreeLit = true;
+    this._trioTimer = null;
+    this._cocoaPuffTimer = null;
 
     this._keyTimestamps = [];
     this._typedSinceEnter = 0;
@@ -397,6 +439,43 @@ export class DeskStage {
 
     this.rootEl.innerHTML = `
       <div class="desk-scene theme-chiikawa" id="desk-scene">
+        <!-- Soft Warm Golden Ambient Glow behind Character (replaces pink office chair!) -->
+        <div class="desk-xmas-warm-aura hidden" id="desk-xmas-warm-aura" aria-hidden="true"></div>
+
+        <!-- Flagship Desk Christmas Arch: Lush Hand-Drawn Evergreen Pine & Berry Bow Garland -->
+        <div class="desk-xmas-garland hidden" id="desk-xmas-garland" aria-hidden="true">
+          <img class="desk-xmas-garland-img" src="${XMAS_SPRITES.garland_arch}" alt="" draggable="false" />
+          <span class="xg-bulb g1"></span>
+          <span class="xg-bulb g2"></span>
+          <span class="xg-bulb g3"></span>
+          <span class="xg-bulb g4"></span>
+        </div>
+
+        <!-- Christmas Gentle Snowfall & Warm Golden Bokeh (pure CSS, 0 Canvas/JS cost) -->
+        <div class="desk-xmas-snow hidden" id="desk-xmas-snow">
+          ${buildSnowLayerHtml(12)}
+        </div>
+
+        <!-- Interactive Hand-Drawn Plush Mini Christmas Tree + Snowman & Gift -->
+        <button class="desk-xmas-tree interactive-ui is-lit hidden" id="desk-xmas-tree" type="button" title="点亮小星星♪">
+          <img class="desk-xmas-tree-img" src="${XMAS_SPRITES.plush_tree}" alt="" draggable="false" />
+          <span class="xt-star-aura" aria-hidden="true"></span>
+          <span class="xt-sparkle s1" aria-hidden="true"></span>
+          <span class="xt-sparkle s2" aria-hidden="true"></span>
+        </button>
+
+        <!-- Plan A: Cozy Stacked Wrapped Christmas Gift Pile -->
+        <div class="desk-xmas-gifts hidden" id="desk-xmas-gifts" aria-hidden="true">
+          <img class="desk-xmas-gifts-img" src="${XMAS_SPRITES.gift_pile}" alt="" draggable="false" />
+        </div>
+
+        <!-- Plan A & C: Interactive Steaming Marshmallow Hot Cocoa Mug + Gingerbread Cookie -->
+        <button class="desk-xmas-cocoa interactive-ui hidden" id="desk-xmas-cocoa" type="button" title="喝一口棉花糖热可可♪">
+          <img class="desk-xmas-cocoa-img" src="${XMAS_SPRITES.cocoa_mug}" alt="" draggable="false" />
+          <span class="xc-steam s1" aria-hidden="true"></span>
+          <span class="xc-steam s2" aria-hidden="true"></span>
+        </button>
+
         <!-- Swivel Chair Layer -->
         <div class="desk-chair-wrap" id="desk-chair-wrap">
           ${buildChairSvg()}
@@ -410,6 +489,8 @@ export class DeskStage {
         <!-- Main Desk Character -->
         <div class="desk-char-wrap" id="desk-char-wrap">
           <img id="desk-char-img" class="desk-char-img" alt="" draggable="false" />
+          <!-- Hand-Drawn Christmas Hat / Antlers / Clip SVG Overlay -->
+          <div class="desk-xmas-acc hidden" id="desk-xmas-acc"></div>
           <!-- Hand-Drawn Snack Prop Overlay (for desk characters without dedicated eat sprites, e.g. Hachiware) -->
           <div class="desk-treat-prop hidden" id="desk-treat-prop"></div>
           <!-- Organic Animated Sweat Drops (keeps smooth seated silhouette with zero harsh jump!) -->
@@ -443,6 +524,11 @@ export class DeskStage {
         <!-- Comic Callout Text (粗现 / 摸鱼中… / 下班!! / 拍!! / 滋~ / !) -->
         <div class="desk-callout hidden" id="desk-callout"></div>
 
+        <!-- Trio Christmas Celebration Overlay (hidden except during Christmas Trio celebration!) -->
+        <div class="desk-xmas-trio hidden" id="desk-xmas-trio">
+          <img id="desk-xmas-trio-img" class="desk-xmas-trio-img" alt="" draggable="false" />
+        </div>
+
         <!-- Foreground 3D Mechanical Keyboard & Mouse -->
         <div class="desk-hw-wrap" id="desk-hw-wrap">
           ${kbSvg}
@@ -465,10 +551,34 @@ export class DeskStage {
     `;
 
     this.sceneEl = this.rootEl.querySelector('#desk-scene');
+    this.xmasWarmAuraEl = this.rootEl.querySelector('#desk-xmas-warm-aura');
+    this.xmasGarlandEl = this.rootEl.querySelector('#desk-xmas-garland');
+    this.xmasSnowEl = this.rootEl.querySelector('#desk-xmas-snow');
+    this.xmasTreeBtn = this.rootEl.querySelector('#desk-xmas-tree');
+    this.xmasGiftsEl = this.rootEl.querySelector('#desk-xmas-gifts');
+    this.xmasCocoaBtn = this.rootEl.querySelector('#desk-xmas-cocoa');
+    this.xmasAccEl = this.rootEl.querySelector('#desk-xmas-acc');
+    this.xmasTrioEl = this.rootEl.querySelector('#desk-xmas-trio');
+    this.xmasTrioImg = this.rootEl.querySelector('#desk-xmas-trio-img');
     this.chairWrap = this.rootEl.querySelector('#desk-chair-wrap');
     this.charWrap = this.rootEl.querySelector('#desk-char-wrap');
     this.charImg = this.rootEl.querySelector('#desk-char-img');
     this.treatPropEl = this.rootEl.querySelector('#desk-treat-prop');
+
+    if (this.xmasTreeBtn) {
+      this.xmasTreeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      this.xmasTreeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleXmasTree();
+      });
+    }
+    if (this.xmasCocoaBtn) {
+      this.xmasCocoaBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      this.xmasCocoaBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.sipXmasCocoa();
+      });
+    }
     this.partnerWrap = this.rootEl.querySelector('#desk-partner-wrap');
     this.partnerImg = this.rootEl.querySelector('#desk-partner-img');
     this.petHandEl = this.rootEl.querySelector('#desk-pet-hand');
@@ -533,14 +643,165 @@ export class DeskStage {
     const ch = this._getChar();
     this.sceneEl.classList.remove('theme-chiikawa', 'theme-hachiware', 'theme-usagi');
     this.sceneEl.classList.add(ch.themeClass);
+    this._syncXmasVisuals();
     this._setSprite(this.focusActive ? 'work' : 'idle');
+  }
+
+  hitTestXmasTree(clientX, clientY) {
+    if (
+      !this.active ||
+      !this.christmasMode ||
+      !this.xmasTreeBtn ||
+      this.xmasTreeBtn.classList.contains('hidden')
+    ) {
+      return false;
+    }
+    const r = this.xmasTreeBtn.getBoundingClientRect();
+    return (
+      r.width > 0 &&
+      clientX >= r.left &&
+      clientX <= r.right &&
+      clientY >= r.top &&
+      clientY <= r.bottom
+    );
+  }
+
+  toggleXmasTree() {
+    if (!this.xmasTreeBtn) return;
+    this.xmasTreeLit = !this.xmasTreeLit;
+    this.xmasTreeBtn.classList.toggle('is-lit', this.xmasTreeLit);
+    this.cb.onTreeClick?.(this.xmasTreeLit);
+  }
+
+  hitTestXmasCocoa(clientX, clientY) {
+    if (
+      !this.active ||
+      !this.christmasMode ||
+      !this.xmasCocoaBtn ||
+      this.xmasCocoaBtn.classList.contains('hidden')
+    ) {
+      return false;
+    }
+    const r = this.xmasCocoaBtn.getBoundingClientRect();
+    return (
+      r.width > 0 &&
+      clientX >= r.left &&
+      clientX <= r.right &&
+      clientY >= r.top &&
+      clientY <= r.bottom
+    );
+  }
+
+  sipXmasCocoa() {
+    if (!this.xmasCocoaBtn) return;
+    clearTimeout(this._cocoaPuffTimer);
+    this.xmasCocoaBtn.classList.remove('is-puff');
+    void this.xmasCocoaBtn.offsetWidth;
+    this.xmasCocoaBtn.classList.add('is-puff');
+    this._cocoaPuffTimer = setTimeout(() => {
+      this.xmasCocoaBtn?.classList.remove('is-puff');
+    }, 1500);
+    this.cb.onCocoaClick?.();
+  }
+
+  _clearXmasTrio() {
+    clearTimeout(this._trioTimer);
+    this._trioTimer = null;
+    this.xmasTrioEl?.classList.add('hidden');
+    this.sceneEl?.classList.remove('is-xmas-trio');
+  }
+
+  _syncXmasVisuals() {
+    const on = Boolean(this.christmasMode);
+    this.sceneEl.classList.toggle('is-xmas', on);
+    this.sceneEl.classList.toggle('xmas-scene-garland', on);
+    const hasOverride =
+      on && Boolean(getXmasDeskSpriteOverride(this.charId, this.pose, this._activeTreat));
+    this.sceneEl.classList.toggle('is-xmas-costume', hasOverride);
+    this.sceneEl.classList.toggle('is-xmas-lop', on && this.charId === 'usagi' && hasOverride);
+    this.xmasWarmAuraEl?.classList.toggle('hidden', !on);
+    this.xmasGarlandEl?.classList.toggle('hidden', !on);
+    this.xmasSnowEl?.classList.toggle('hidden', !on || this.powerSave);
+    this.xmasTreeBtn?.classList.toggle('hidden', !on);
+    this.xmasGiftsEl?.classList.toggle('hidden', !on);
+    this.xmasCocoaBtn?.classList.toggle('hidden', !on);
+    this._syncDeskHatOverlay(on && !hasOverride);
+  }
+
+  _syncDeskHatOverlay(show) {
+    if (!this.xmasAccEl) return;
+    this.xmasAccEl.classList.toggle('hidden', !show);
+    if (!show) return;
+    if (!this.xmasAccEl.dataset.ready) {
+      this.xmasAccEl.dataset.ready = '1';
+      this.xmasAccEl.innerHTML = `<img class="xmas-hat-overlay-img" src="${XMAS_SPRITES.santa_hat}" alt="" draggable="false" />`;
+    }
+    this.xmasAccEl.classList.toggle('is-char-chiikawa', this.charId === 'chiikawa');
+    this.xmasAccEl.classList.toggle('is-char-hachiware', this.charId === 'hachiware');
+    this.xmasAccEl.classList.toggle('is-char-usagi', this.charId === 'usagi');
+    this.xmasAccEl.classList.toggle('is-pose-eat', this.pose === 'eat');
+    this.xmasAccEl.classList.toggle('is-pose-sleep', this.pose === 'sleep');
+    this.xmasAccEl.classList.toggle('is-pose-break', this.pose === 'fish' || this.pose === 'phone' || this.pose === 'tea' || this.pose === 'startled');
+  }
+
+  setChristmasTheme(enabled) {
+    this.christmasMode = Boolean(enabled);
+    if (!this.christmasMode) {
+      this._clearXmasTrio();
+    }
+    this._syncXmasVisuals();
+    this._setSprite(this._spriteKeyForPose(this.pose));
+  }
+
+  triggerXmasTrioCelebrate(durationMs = 4800) {
+    if (!this.active || !this.xmasTrioEl || !this.xmasTrioImg) return;
+    this._clearXmasTrio();
+    this.xmasTrioImg.src = XMAS_SPRITES.trio;
+    this.xmasTrioEl.classList.remove('hidden');
+    this.sceneEl.classList.add('is-xmas-trio');
+    this._setCallout('圣诞快乐!', 'is-cheer');
+    this.cb.onSpawnBurst?.('sparkle', 8, 0, -96);
+    this.cb.onSpawnBurst?.('heart', 5, 0, -88);
+    this._trioTimer = setTimeout(() => {
+      this._clearXmasTrio();
+      this._setCallout(null);
+    }, durationMs);
+  }
+
+  _spriteKeyForPose(pose) {
+    if (pose === 'idle' || pose === 'peek') return 'idle';
+    if (pose === 'focus' || pose === 'typing') return 'work';
+    if (pose === 'sweat') return 'effort';
+    if (pose === 'cheer') return 'cheer';
+    if (pose === 'sleep') return 'sleep';
+    if (pose === 'pet') return 'pet';
+    if (pose === 'tea') return 'tea';
+    if (pose === 'fish') return 'fish';
+    if (pose === 'phone') return 'phone';
+    if (pose === 'startled') return 'startled';
+    if (pose === 'eat') {
+      const ch = this._getChar();
+      const k = `eat_${this._activeTreat}`;
+      return ch.sprites[k] ? k : 'pet';
+    }
+    return 'idle';
   }
 
   _setSprite(key) {
     const ch = this._getChar();
-    const url = ch.sprites[key] || ch.sprites.idle;
+    const effectivePose = key === 'blink' ? 'blink' : this.pose;
+    const xmasOverride = this.christmasMode
+      ? getXmasDeskSpriteOverride(this.charId, effectivePose, this._activeTreat)
+      : null;
+    const url = xmasOverride || ch.sprites[key] || ch.sprites.idle;
     if (this.charImg.getAttribute('src') !== url) {
       this.charImg.src = url;
+    }
+    if (this.christmasMode) {
+      const hasOverride = Boolean(xmasOverride);
+      this.sceneEl.classList.toggle('is-xmas-costume', hasOverride);
+      this.sceneEl.classList.toggle('is-xmas-lop', this.charId === 'usagi' && hasOverride);
+      this._syncDeskHatOverlay(!hasOverride);
     }
   }
 
@@ -702,8 +963,10 @@ export class DeskStage {
    */
   setPowerSave(enabled) {
     this.powerSave = Boolean(enabled);
+    this.xmasSnowEl?.classList.toggle('hidden', !this.christmasMode || this.powerSave);
     if (!this.active) return;
     if (this.powerSave) {
+      this._clearXmasTrio();
       clearInterval(this._idlePollInterval);
       this._idlePollInterval = null;
       this._clearSeqTimers();
@@ -797,6 +1060,7 @@ export class DeskStage {
     this.busySequence = false;
     this._clearSeqTimers();
     this._clearBlinkTimers();
+    this._clearXmasTrio();
     clearTimeout(this._typingResetTimer);
     clearTimeout(this._sweatEndTimer);
     clearTimeout(this._cheerTimer);
@@ -934,7 +1198,9 @@ export class DeskStage {
       this._altPaw = 1 - this._altPaw;
       useLeft = this._altPaw === 0;
     }
-    this._tapPaw(useLeft ? this.pawL : this.pawR);
+    if (!this.sceneEl.classList.contains('is-xmas-trio')) {
+      this._tapPaw(useLeft ? this.pawL : this.pawR);
+    }
 
     // Light up cached SVG keycap + launch 3D glowing projection (ZERO forced layout reflows!)
     let keyInfo = this._keyElMap.get(norm);
@@ -1089,7 +1355,16 @@ export class DeskStage {
     this._setCallout(TREAT_CALLOUTS[key], 'is-eat');
 
     const ch = this._getChar();
-    const speech = ch.treatSpeech?.[key] || '嚼嚼…好吃♪';
+    const xmasSpeechMap = {
+      gingerbread: '🍪 糖霜姜饼人脆脆甜甜♪',
+      milk: '☕ 棉花糖热可可暖呼呼♪',
+      cake: '🍰 圣诞草莓糕好甜呀♪',
+      ramen: '🍜 冬夜吸溜热拉面太幸福啦♪',
+    };
+    const speech =
+      (this.christmasMode && xmasSpeechMap[key]) ||
+      ch.treatSpeech?.[key] ||
+      '嚼嚼…好吃♪';
     this.cb.onSay?.(speech, 2400);
     this.cb.onSpawnBurst?.('heart', 4, 0, -106);
     this.cb.onSound?.('munch');
@@ -1113,9 +1388,12 @@ export class DeskStage {
     if (!this.active || this.busySequence) return;
     const ch = this._getChar();
     this._setPoseState('tea');
-    this._setCallout(ch.teaText, 'is-sip');
+    this._setCallout(this.christmasMode ? '热可可♪' : ch.teaText, 'is-sip');
     if (manual) {
-      this.cb.onSay?.(ch.teaSpeech, 2000);
+      this.cb.onSay?.(
+        this.christmasMode ? '☕ 圣诞茶歇！抿一口棉花糖热可可暖暖手♪' : ch.teaSpeech,
+        2000
+      );
       this.cb.onSound?.('chirp');
     }
     this._breakCooldownUntilMs = Date.now() + 35000;
@@ -1134,9 +1412,12 @@ export class DeskStage {
     if (!this.active || this.busySequence) return;
     const ch = this._getChar();
     this._setPoseState('fish');
-    this._setCallout('摸鱼中…', 'is-vertical');
+    this._setCallout(this.christmasMode ? '圣诞摸鱼…' : '摸鱼中…', 'is-vertical');
     if (manual) {
-      this.cb.onSay?.(ch.fishSpeech, 2200);
+      this.cb.onSay?.(
+        this.christmasMode ? '❄️ 圣诞摸鱼中…看看窗外飘雪歇一会儿♪' : ch.fishSpeech,
+        2200
+      );
       this.cb.onSound?.('chirp');
     }
   }
@@ -1173,6 +1454,7 @@ export class DeskStage {
   triggerShiftHandoff(targetCharId = null) {
     if (!this.active || this.busySequence) return;
     this._clearSeqTimers();
+    this._clearXmasTrio();
     this.busySequence = true;
     this._lastActivityMs = Date.now();
     this._breakCooldownUntilMs = Date.now() + 25000;
@@ -1184,13 +1466,18 @@ export class DeskStage {
       : DESK_CHAR_ORDER[(DESK_CHAR_ORDER.indexOf(this.charId) + 1) % DESK_CHAR_ORDER.length];
     const nextChar = DESK_CHARACTERS[nextId];
 
-    // Prepare incoming partner sprite on the left
-    this.partnerImg.src = nextChar.sprites.stand;
+    // Prepare incoming partner sprite on the left (matching Christmas costume if enabled)
+    this.partnerImg.src =
+      (this.christmasMode && getXmasDeskStandSprite(nextId)) ||
+      nextChar.sprites.stand;
     this.partnerWrap.classList.remove('hidden', 'phase-enter', 'phase-clap', 'phase-sit');
     this.sceneEl.classList.remove('ho-prep', 'ho-clap', 'ho-swap', 'ho-settle');
 
     this._setPoseState('handoff');
-    this._setSprite('stand');
+    this.charImg.src =
+      (this.christmasMode && getXmasDeskStandSprite(this.charId)) ||
+      prevChar.sprites.stand;
+    this.xmasAccEl?.classList.add('hidden');
     this._setCallout('');
 
     // Phase 1 (0.05s): Outgoing pet hops off chair toward center; chair glides right; keyboard lowers gently
@@ -1230,7 +1517,15 @@ export class DeskStage {
       this.sceneEl.classList.remove('ho-prep', 'ho-clap', 'ho-swap');
       this.sceneEl.classList.add('ho-settle');
       this.cb.onCharChanged?.(nextId);
-      this.cb.onSay?.(nextChar.handoffLine, 2200);
+      const xmasHandoffMap = {
+        chiikawa: '🎄 圣诞吉伊回来陪你敲键盘啦♪',
+        hachiware: '🎄 圣诞小八来接班过节啦♪',
+        usagi: '🎄 垂耳圣诞乌萨奇：呀哈!! 换我值班♪',
+      };
+      this.cb.onSay?.(
+        (this.christmasMode && xmasHandoffMap[nextId]) || nextChar.handoffLine,
+        2200
+      );
       this.cb.onSound?.('chirp');
     });
 
@@ -1249,6 +1544,7 @@ export class DeskStage {
   triggerOffworkKick(stayGone = false) {
     if (!this.active) return;
     this._clearSeqTimers();
+    this._clearXmasTrio();
     this.busySequence = true;
     this.petHandEl.classList.add('hidden');
     this.partnerWrap.classList.add('hidden');
@@ -1259,7 +1555,10 @@ export class DeskStage {
     void this.sceneEl.offsetWidth;
 
     this._after(140, () => {
-      this._setSprite('stand');
+      this.charImg.src =
+        (this.christmasMode && getXmasDeskStandSprite(this.charId)) ||
+        this._getChar().sprites.stand;
+      this.xmasAccEl?.classList.add('hidden');
       this.sceneEl.classList.add('kick-go');
       this._setCallout('下班！', 'is-offwork');
       this.cb.onSpawnBurst?.('sparkle', 9, 0, -96);
@@ -1321,9 +1620,9 @@ export class DeskStage {
           return;
         }
 
-        // Long idle (2 min) -> swivel chair slacking ("摸鱼中…" or sneaky phone!)
+        // Long idle (2 min) -> swivel chair slacking ("摸鱼中…" or sneaky phone; pure Christmas skips phone!)
         if (idleMs >= 120000 && this.pose === 'idle') {
-          if (Math.random() < 0.55) {
+          if (this.christmasMode || Math.random() < 0.55) {
             this.triggerSlackFish(false);
           } else {
             this.triggerSneakPhone(false);

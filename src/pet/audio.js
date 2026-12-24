@@ -357,4 +357,52 @@ export class PetAudio {
   playLiftSqueak() {
     this._tone(600, 980, 0.1, 0.055, 'sine', 0);
   }
+
+  playJingleBell() {
+    // Crisp festive sleigh-bell shimmer (WebAudio, zero external audio files)
+    const freqs = [2637.0, 3135.9, 3520.0, 4186.0];
+    freqs.forEach((f, idx) => {
+      this._tone(f, f * 0.995, 0.22, 0.026, 'sine', idx * 0.028);
+    });
+    this._tone(1760.0, 1756.0, 0.28, 0.032, 'triangle', 0.04);
+  }
+
+  playXmasChime() {
+    // Warm music-box Jingle Bells motif ("E-E-E, E-G-C-D-E")
+    const melody = [
+      [1318.5, 0.0, 0.16],
+      [1318.5, 0.15, 0.16],
+      [1318.5, 0.3, 0.26],
+      [1568.0, 0.52, 0.18],
+      [1046.5, 0.68, 0.18],
+      [1174.7, 0.84, 0.18],
+      [1318.5, 1.0, 0.42],
+    ];
+    for (const [freq, delay, dur] of melody) {
+      this._tone(freq, freq * 1.001, dur, 0.048, 'sine', delay);
+      this._tone(freq * 2, freq * 2.002, dur * 0.6, 0.014, 'triangle', delay);
+    }
+  }
+
+  playTreeMusicBox() {
+    // Delicate 2.6s celesta music-box Jingle Bells intro when lighting the Christmas tree!
+    const notes = [
+      [1318.5, 0.0, 0.16],
+      [1318.5, 0.17, 0.16],
+      [1318.5, 0.34, 0.3],
+      [1318.5, 0.68, 0.16],
+      [1318.5, 0.85, 0.16],
+      [1318.5, 1.02, 0.3],
+      [1318.5, 1.36, 0.16],
+      [1568.0, 1.53, 0.18],
+      [1046.5, 1.72, 0.2],
+      [1174.7, 1.94, 0.16],
+      [1318.5, 2.12, 0.55],
+    ];
+    for (const [freq, delay, dur] of notes) {
+      this._tone(freq, freq * 1.0008, dur, 0.042, 'sine', delay);
+      this._tone(freq * 2, freq * 2.001, dur * 0.55, 0.012, 'triangle', delay);
+    }
+    this._tone(2637.0, 2630.0, 0.22, 0.018, 'sine', 0.02);
+  }
 }

@@ -5,7 +5,7 @@
  *   (runs interactive What's New upgrade tour without re-forcing basic onboarding!).
  */
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 const LAST_SEEN_VERSION_KEY = 'chiikawa-last-seen-version';
 
 // Legacy storage keys from v1.0.0 to detect existing users upgrading for the first time
@@ -17,6 +17,70 @@ const LEGACY_KEYS = [
 ];
 
 export const RELEASES = [
+  {
+    version: '1.4.0',
+    previousVersion: '1.3.0',
+    badge: 'v1.4.0 🎄 圣诞特辑纯净版',
+    pages: [
+      {
+        title: '① 🎄 4 键纯净圣诞 & 双漫步雪景',
+        items: [
+          {
+            icon: '🔔',
+            name: '4 键纯净圣诞栏（🔔🍪🎁⭐）',
+            desc: '开启即清空日常杂项，面板与右键菜单一眼清爽，全动作稳戴水彩圣诞帽！',
+          },
+          {
+            icon: '❄️',
+            name: '雪地派对 & 🔮 摇雪水晶球',
+            desc: '点圣诞树亮星奏八音盒、点可可冒爱心；拖/摇雪球下星雪，双击头顶有彩蛋！',
+          },
+        ],
+        actions: [
+          { label: '🎄 开启圣诞特辑', type: 'whatsnew-try-xmas' },
+          { label: '🔮 试试水晶球', type: 'whatsnew-try-xmas-style' },
+        ],
+      },
+      {
+        title: '② 🎀 圣诞工位 & 🌲 全屏花环',
+        items: [
+          {
+            icon: '🎀',
+            name: '松枝蝴蝶结工位 & 三只换班',
+            desc: '冬青莓果红键盘 + 拐杖糖鼠标 + 点树奏乐，吉伊/小八/垂耳乌萨奇圣诞轮班！',
+          },
+          {
+            icon: '✨',
+            name: '全屏松枝花环 & 角落雪礼盒',
+            desc: '顶边松枝彩灯随宽屏自动铺满，全屏轻柔飘雪，在 ⭐ 圣诞设置一键开关零残留！',
+          },
+        ],
+        actions: [
+          { label: '⌨️ 看圣诞工位', type: 'whatsnew-try-xmas-desk' },
+          { label: '✨ 开全屏花环', type: 'whatsnew-try-xmas-ambient' },
+        ],
+      },
+      {
+        title: '③ 🎁 礼盒茶点 & 🌿 一键回日常',
+        items: [
+          {
+            icon: '🎁',
+            name: '圣诞礼盒直达 & 🍪 冬日茶点',
+            desc: '点 🎁 拆礼盒看今日惊喜与三小只合影；点 🍪 喂姜饼人/热可可/草莓糕/热拉面！',
+          },
+          {
+            icon: '🌿',
+            name: '纯净圣诞 ↔ 日常版 随时互切',
+            desc: '节后想用日常工具时，在 ⭐ 设置底部或右键点「🌿 退出圣诞特辑」秒回日常版！',
+          },
+        ],
+        actions: [
+          { label: '🎁 拆今日礼盒', type: 'whatsnew-try-xmas-gift' },
+          { label: '📸 三小只同框', type: 'whatsnew-try-xmas-trio' },
+        ],
+      },
+    ],
+  },
   {
     version: '1.3.0',
     previousVersion: '1.2.1',
